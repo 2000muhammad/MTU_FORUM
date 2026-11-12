@@ -79,7 +79,7 @@
         <label>Платформа<details class="directory-multi-picker" data-multi-picker><summary>Выберите платформы</summary><div>{% for platform in platforms %}<label><input type="checkbox" name="platform_ids" value="{{ platform.id }}">{{ platform.name }}</label>{% endfor %}</div></details></label>
         {% if not ui_user_is_branch_manager and not ui_user_is_organization_manager %}<label>{% tr 'branch' %}<details class="directory-multi-picker" data-multi-picker data-branch-picker><summary>Выберите филиалы</summary><div>{% for branch in branches %}<label><input type="checkbox" name="branch_ids" value="{{ branch.id }}">{{ branch.name }}</label>{% endfor %}</div></details></label>{% endif %}
         {% if not ui_user_is_organization_manager %}<label>{% tr 'organization' %}<details class="directory-multi-picker" data-multi-picker data-organization-picker><summary>Выберите организации</summary><div>{% for organization in organizations %}<label data-branch="{{ organization.branch_id }}"><input type="checkbox" name="organization_ids" value="{{ organization.id }}">{{ organization.name }}</label>{% endfor %}</div></details></label>{% endif %}
-        <label>{% tr 'name' %}{{ station_form.name }}</label><label>{% tr 'sort_order' %}{{ station_form.sort_order }}</label>
+        <label>{% tr 'name' %}{{ station_form.name }}</label>
         <label class="check-line">{{ station_form.is_active }} {% tr 'active' %}</label><button class="btn btn-primary">{% tr 'add' %}</button>
       </form>
       <form method="post" id="station-bulk-form" class="directory-bulk-toolbar">
@@ -175,7 +175,7 @@
         <label>Платформа<details class="directory-multi-picker" data-multi-picker><summary>Выберите платформы</summary><div>{% for platform in platforms %}<label><input type="checkbox" name="platform_ids" value="{{ platform.id }}">{{ platform.name }}</label>{% endfor %}</div></details></label>
         {% if not ui_user_is_branch_manager and not ui_user_is_organization_manager %}<label>{% tr 'branch' %}<details class="directory-multi-picker" data-multi-picker data-branch-picker><summary>Выберите филиалы</summary><div>{% for branch in branches %}<label><input type="checkbox" name="branch_ids" value="{{ branch.id }}">{{ branch.name }}</label>{% endfor %}</div></details></label>{% endif %}
         {% if not ui_user_is_organization_manager %}<label>{% tr 'organization' %}<details class="directory-multi-picker" data-multi-picker data-organization-picker><summary>Выберите организации</summary><div>{% for organization in organizations %}<label data-branch="{{ organization.branch_id }}"><input type="checkbox" name="organization_ids" value="{{ organization.id }}">{{ organization.name }}</label>{% endfor %}</div></details></label>{% endif %}
-        <label>{% tr 'name' %}{{ position_form.name }}</label><label>{% tr 'sort_order' %}{{ position_form.sort_order }}</label>
+        <label>{% tr 'name' %}{{ position_form.name }}</label>
         <label class="check-line">{{ position_form.is_active }} {% tr 'active' %}</label><button class="btn btn-primary">{% tr 'add' %}</button>
       </form>
       <form method="post" id="position-bulk-form" class="directory-bulk-toolbar">
@@ -248,7 +248,7 @@
       </div>
       <form method="post" class="crud-form add-form">
         {% csrf_token %}<input type="hidden" name="section" value="platform"><input type="hidden" name="action" value="save">
-        <label>{% tr 'name' %}{{ platform_form.name }}</label><label>{% tr 'sort_order' %}{{ platform_form.sort_order }}</label>
+        <label>{% tr 'name' %}{{ platform_form.name }}</label>
         <label class="check-line">{{ platform_form.is_active }} {% tr 'active' %}</label><button class="btn btn-primary">{% tr 'add' %}</button>
       </form>
       {% include 'includes/directory_bulk_toolbar.html' with bulk_form_id='platform-bulk-form' bulk_section='platform_bulk' %}
@@ -281,7 +281,7 @@
       </div>
       <form method="post" class="crud-form web-platform-add-form">
         {% csrf_token %}<input type="hidden" name="section" value="web_platform"><input type="hidden" name="action" value="save">
-        <label>{% tr 'name' %}{{ web_platform_form.name }}</label><label>{% tr 'url' %}{{ web_platform_form.url }}</label><label>{% tr 'image_or_favicon' %}{{ web_platform_form.image_url }}</label><label>Открытий{{ web_platform_form.usage_count }}</label><label>{% tr 'sort_order' %}{{ web_platform_form.sort_order }}</label>
+        <label>{% tr 'name' %}{{ web_platform_form.name }}</label><label>{% tr 'url' %}{{ web_platform_form.url }}</label><label>{% tr 'image_or_favicon' %}{{ web_platform_form.image_url }}</label><label>Открытий{{ web_platform_form.usage_count }}</label>
         <label class="check-line">{{ web_platform_form.is_active }} {% tr 'active' %}</label><button class="btn btn-primary">{% tr 'add' %}</button>
       </form>
       {% include 'includes/directory_bulk_toolbar.html' with bulk_form_id='web-platform-bulk-form' bulk_section='web_platform_bulk' %}
@@ -315,7 +315,7 @@
       </div>
       <form method="post" class="crud-form channel-add-form">
         {% csrf_token %}<input type="hidden" name="section" value="channel"><input type="hidden" name="action" value="save">
-        <label>{% tr 'name' %}{{ channel_form.name }}</label><label>{% tr 'url' %}{{ channel_form.url }}</label><label>{% tr 'chat_id' %}{{ channel_form.telegram_chat_id }}</label><label>{% tr 'sort_order' %}{{ channel_form.sort_order }}</label>
+        <label>{% tr 'name' %}{{ channel_form.name }}</label><label>{% tr 'url' %}{{ channel_form.url }}</label><label>{% tr 'chat_id' %}{{ channel_form.telegram_chat_id }}</label>
         <label class="check-line">{{ channel_form.is_required }} {% tr 'required' %}</label><label class="check-line">{{ channel_form.is_active }} {% tr 'active' %}</label><button class="btn btn-primary">{% tr 'add' %}</button>
       </form>
       {% include 'includes/directory_bulk_toolbar.html' with bulk_form_id='channel-bulk-form' bulk_section='channel_bulk' %}
@@ -354,7 +354,7 @@
       </form>
       <form method="post" class="crud-form add-form">
         {% csrf_token %}<input type="hidden" name="section" value="branch"><input type="hidden" name="action" value="save">
-        <label>{% tr 'name' %}{{ branch_form.name }}</label><span class="auto-code-note">{% tr 'automatic_code' %}</span><label>{% tr 'sort_order' %}{{ branch_form.sort_order }}</label>
+        <label>{% tr 'name' %}{{ branch_form.name }}</label><span class="auto-code-note">{% tr 'automatic_code' %}</span>
         <label class="check-line">{{ branch_form.is_active }} {% tr 'active' %}</label><button class="btn btn-primary">{% tr 'add' %}</button>
       </form>
       {% include 'includes/directory_bulk_toolbar.html' with bulk_form_id='branch-bulk-form' bulk_section='branch_bulk' %}
@@ -404,7 +404,7 @@
             {% for branch in branches %}<option value="{{ branch.id }}">{{ branch.name }}</option>{% endfor %}
           </select>
         </label><label>{% tr 'name' %}{{ organization_form.name }}</label><span class="auto-code-note">{% tr 'automatic_code' %}</span>
-        <label>{% tr 'sort_order' %}{{ organization_form.sort_order }}</label><label class="check-line">{{ organization_form.is_active }} {% tr 'active' %}</label>
+        <label class="check-line">{{ organization_form.is_active }} {% tr 'active' %}</label>
         <button class="btn btn-primary">{% tr 'add' %}</button>
       </form>
       {% include 'includes/directory_bulk_toolbar.html' with bulk_form_id='organization-bulk-form' bulk_section='organization_bulk' %}
@@ -437,7 +437,6 @@
         {% csrf_token %}<input type="hidden" name="section" value="role"><input type="hidden" name="action" value="save">
         <label>{% tr 'name' %}{{ role_form.name }}</label>
         <span class="auto-code-note">{% tr 'automatic_code' %}</span>
-        <label>{% tr 'sort_order' %}{{ role_form.sort_order }}</label>
         <label class="role-description">{% tr 'description' %}{{ role_form.description }}</label>
         <div class="role-access-grid">
           <label>{{ role_form.is_staff_role }} {% tr 'staff' %}</label>
@@ -505,7 +504,6 @@
         <label>Язык{{ quote_form.language }}</label>
         <label class="quote-text-field">Текст цитаты{{ quote_form.text }}</label>
         <label>Автор{{ quote_form.author }}</label>
-        <label>Сортировка{{ quote_form.sort_order }}</label>
         <label class="check-line">{{ quote_form.is_active }} Активно</label>
         <button class="btn btn-primary">Добавить</button>
       </form>
@@ -532,7 +530,7 @@
   </div>
 </div>
 <style>
-  .quote-add-form{grid-template-columns:minmax(130px,.45fr) minmax(320px,1.6fr) minmax(180px,.7fr) 120px auto auto}
+  .quote-add-form{grid-template-columns:minmax(130px,.45fr) minmax(320px,1.6fr) minmax(180px,.7fr) auto auto}
   .quote-add-form .quote-text-field textarea{min-height:70px;resize:vertical}
   .quote-row{grid-template-columns:130px minmax(300px,1.7fr) minmax(170px,.7fr) 90px auto auto auto!important;align-items:center}
   .quote-row textarea{min-height:64px;resize:vertical}
@@ -561,7 +559,7 @@
   .settings-folder-nav.has-overflow .settings-folders{padding-left:58px;padding-right:58px}
   html[data-theme="light"] .settings-folder-arrow{background:rgba(255,255,255,.92);color:#163044;border-color:rgba(20,120,110,.3)}
   .organization-add-form{
-    grid-template-columns:minmax(180px,1.15fr) minmax(260px,2fr) minmax(130px,.8fr) 110px 110px auto;
+    grid-template-columns:minmax(180px,1.15fr) minmax(260px,2fr) minmax(130px,.8fr) 110px auto;
   }
   .organization-row{
     grid-template-columns:minmax(180px,1.15fr) minmax(260px,2fr) minmax(130px,.8fr) 90px 110px auto auto;

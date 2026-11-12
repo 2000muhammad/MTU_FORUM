@@ -93,6 +93,14 @@ class DirectoryFilterTests(TestCase):
 
         self.assertEqual(response.context["platform_form"].initial["sort_order"], 4)
 
+    def test_add_forms_hide_automatic_sort_order_field(self):
+        for section in (
+            "stations", "positions", "platforms", "web-platforms", "channels",
+            "branches", "organizations", "roles", "quotes",
+        ):
+            response = self.client.get(reverse("settings_section", kwargs={"section": section}))
+            self.assertNotContains(response, 'id="id_sort_order"')
+
     def test_new_directory_record_fills_sort_order_gap_when_value_is_zero(self):
         for order in (1, 2, 3, 5):
             Platform.objects.create(name=f"Existing platform {order}", sort_order=order)

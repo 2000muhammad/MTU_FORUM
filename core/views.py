@@ -68,7 +68,7 @@ from .site_logs import write_site_log
 from .security import clear_failures, consume_rate_limit, is_locked, record_failure
 from .middleware import get_platform_version
 from .telegram import get_telegram_profile_photo, send_telegram_media, send_telegram_message
-from .password_policy import archive_current_password, mark_password_changed, mark_temporary_password, password_policy_state
+from .password_policy import archive_current_password, mark_password_changed, mark_temporary_password
 from .account_security import register_login_device
 from .utils import (
     generate_login,
@@ -344,8 +344,6 @@ class LoginView(DjangoLoginView):
         return redirect(f"/app/login/?{urlencode(query)}")
 
     def get_success_url(self):
-        if password_policy_state(self.request.user).get("required"):
-            return reverse("profile")
         if get_platform_version(self.request) == "legacy":
             return reverse("dashboard")
         return super().get_success_url()
@@ -2336,7 +2334,6 @@ def profile(request):
         "info_form": info_form,
         "employee_form": employee_form,
         "profile_obj": profile_obj,
-        "password_policy": password_policy_state(request.user),
         "active_devices": active_devices,
         "access_summary": access_summary,
     })
@@ -5363,11 +5360,9 @@ def react_login_api(request):
     else:
         request.session.set_expiry(getattr(settings, "SESSION_COOKIE_AGE", 3600))
     write_site_log(request, source="site", action="login", message=f"React login: {form.get_user().username}")
-    state = password_policy_state(form.get_user())
     return JsonResponse({
         "ok": True,
-        "redirect": reverse("profile") if state.get("required") else reverse("react_app_global"),
-        "password_policy": state,
+        "redirect": reverse("react_app_global"),
     })
 
 
@@ -5947,7 +5942,6 @@ def react_bootstrap_api(request):
         },
         "permissions": permissions,
         "legacy_links": legacy_links,
-        "password_policy": password_policy_state(user),
         "version_links": {
             "old": _merge_query(reverse("dashboard"), {"legacy": "1"}),
             "new": reverse("react_app_global"),

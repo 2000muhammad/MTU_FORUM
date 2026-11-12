@@ -1,12 +1,10 @@
 import json
-from datetime import timedelta
 
 from django.contrib.auth.models import User
 from django.contrib.sessions.backends.db import SessionStore
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
-from django.utils import timezone
 
 from core.forms import EmployeeProfileForm, StyledPasswordChangeForm
 from core.models import Branch, LoginDevice, Organization, PasswordHistory, Platform, Position, SiteRole, Station, UserProfile
@@ -49,7 +47,8 @@ class AccountSecurityTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn("Временный пароль", mail.outbox[0].body)
         self.profile.refresh_from_db()
-        self.assertGreater(self.profile.temporary_password_expires_at, timezone.now() + timedelta(days=14))
+        self.assertIsNone(self.profile.temporary_password_expires_at)
+        self.assertIsNone(self.profile.password_reminder_sent_on)
 
     def test_user_can_terminate_another_session(self):
         self.client.force_login(self.user)

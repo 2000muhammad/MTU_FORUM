@@ -452,10 +452,10 @@ html:not(.accessibility-mode):not(.access-black-white):not(.access-invert) body 
 html[data-theme="light"] .user-platform-access span { color: #167866; }
 
 .branch-station-add {
-  grid-template-columns: minmax(170px,1fr) minmax(180px,1fr) minmax(190px,1.15fr) minmax(130px,.7fr) 90px 95px 105px !important;
+  grid-template-columns: minmax(170px,1fr) minmax(180px,1fr) minmax(190px,1.15fr) minmax(130px,.7fr) 95px 105px !important;
 }
 .branch-position-add {
-  grid-template-columns: minmax(170px,1fr) minmax(180px,1fr) minmax(210px,1.2fr) 90px 95px 105px !important;
+  grid-template-columns: minmax(170px,1fr) minmax(180px,1fr) minmax(210px,1.2fr) minmax(130px,.7fr) 95px 105px !important;
 }
 .branch-station-row {
   grid-template-columns: minmax(150px,1fr) minmax(160px,1fr) minmax(170px,1.1fr) 70px 68px 92px 96px 96px !important;
