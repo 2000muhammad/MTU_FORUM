@@ -26,7 +26,7 @@ class QuotesApiTests(TestCase):
 
     @patch("core.views.requests.get")
     def test_custom_dashboard_quote_has_priority_over_external_api(self, request_get):
-        DashboardQuote.objects.create(language="ru", text="Проверенная цитата.", author="Редактор")
+        DashboardQuote.objects.create(text_ru="Проверенная цитата.", author_ru="Редактор")
 
         result = self.client.get(reverse("react_quote_api"), {"lang": "ru"})
 

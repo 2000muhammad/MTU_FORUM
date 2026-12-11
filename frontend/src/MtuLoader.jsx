@@ -159,19 +159,21 @@ export function MtuLoader({ language = "ru" }) {
       aria-label={tr("Страница загружается")}
     >
       <div className="mtu-loader__stage">
-        <div className="mtu-loader__orbit" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </div>
         <div className="mtu-loader__content">
-          <img
-            className="mtu-loader__emblem"
-            src="/static/img/mtu-loader-emblem.png"
-            width="1084"
-            height="1120"
-            alt={tr("Филиал «Ташкентский региональный железнодорожный узел»")}
-          />
+          <div className="mtu-loader__mark">
+            <div className="mtu-loader__orbit" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </div>
+            <img
+              className="mtu-loader__emblem"
+              src="/static/img/mtu-loader-emblem.png"
+              width="1084"
+              height="1120"
+              alt={tr("Филиал «Ташкентский региональный железнодорожный узел»")}
+            />
+          </div>
           <div className="mtu-loader__kicker">
             <i aria-hidden="true" />
             <span>

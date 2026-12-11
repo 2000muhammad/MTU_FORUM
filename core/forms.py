@@ -9,7 +9,8 @@ from django.contrib.auth.models import User
 from .models import ApiConfiguration, BotSubscriptionChannel, Branch, DashboardQuote, DeveloperTask, ExternalApiConnection, IntakeRequest, Organization, Platform, Position, SiteRole, SiteSettings, Station, UserProfile, WebPlatform
 from .directory_localization import localize_directory_name
 from .password_policy import password_was_used
-from .utils import user_is_branch_manager, user_is_organization_manager
+from .uz_alphabet import SITE_LANGUAGES, UZ_NEW, derive_new_latin
+from .utils import user_is_admin, user_is_branch_manager, user_is_organization_manager
 
 
 PUBLIC_INTAKE_TEXTS = {
@@ -102,6 +103,9 @@ PUBLIC_INTAKE_TEXTS = {
         "not_found": "There is a service problem with PINFL (employee not found). Try again later or contact HR (order, transfer, etc.).",
     },
 }
+
+
+PUBLIC_INTAKE_TEXTS[UZ_NEW] = derive_new_latin(PUBLIC_INTAKE_TEXTS["uz"])
 
 
 def public_intake_texts(lang_code):
@@ -472,10 +476,9 @@ class StationForm(AdminStyledModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["platform"].queryset = Platform.objects.filter(is_active=True).order_by("sort_order", "name")
-        self.fields["platform"].empty_label = "Выберите платформу"
-        self.fields["platform"].required = False
-        self.fields["platform"].widget.attrs["class"] = "form-select"
+        self.fields["platforms"].queryset = Platform.objects.filter(is_active=True).order_by("sort_order", "name")
+        self.fields["platforms"].required = False
+        self.fields["platforms"].widget.attrs["class"] = "form-select"
         self.fields["branch"].queryset = Branch.objects.filter(is_active=True).order_by("sort_order", "name")
         self.fields["branch"].empty_label = "Выберите филиал"
         self.fields["branch"].required = True
@@ -496,7 +499,7 @@ class StationForm(AdminStyledModelForm):
 
         model = Station
 
-        fields = ["platform", "branch", "organization", "name", "is_active", "sort_order"]
+        fields = ["platforms", "branch", "organization", "name", "is_active", "sort_order"]
 
 
 
@@ -506,10 +509,9 @@ class PositionForm(AdminStyledModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["platform"].queryset = Platform.objects.filter(is_active=True).order_by("sort_order", "name")
-        self.fields["platform"].empty_label = "Выберите платформу"
-        self.fields["platform"].required = False
-        self.fields["platform"].widget.attrs["class"] = "form-select"
+        self.fields["platforms"].queryset = Platform.objects.filter(is_active=True).order_by("sort_order", "name")
+        self.fields["platforms"].required = False
+        self.fields["platforms"].widget.attrs["class"] = "form-select"
         self.fields["branch"].queryset = Branch.objects.filter(is_active=True).order_by("sort_order", "name")
         self.fields["branch"].empty_label = "Выберите филиал"
         self.fields["branch"].required = True
@@ -530,7 +532,7 @@ class PositionForm(AdminStyledModelForm):
 
         model = Position
 
-        fields = ["platform", "branch", "organization", "name", "is_active", "sort_order"]
+        fields = ["platforms", "branch", "organization", "name", "is_active", "sort_order"]
 
 
 
@@ -562,10 +564,45 @@ class PlatformForm(AdminStyledModelForm):
 
 
 class DashboardQuoteForm(AdminStyledModelForm):
+    """One quote with its text and author in every site language."""
+
     class Meta:
         model = DashboardQuote
-        fields = ["language", "text", "author", "is_active", "sort_order"]
-        widgets = {"text": forms.Textarea(attrs={"rows": 2, "maxlength": 500})}
+        fields = [
+            *[DashboardQuote.field_name(prefix, code) for code in SITE_LANGUAGES for prefix in ("text", "author")],
+            "is_active",
+            "sort_order",
+        ]
+        widgets = {
+            DashboardQuote.field_name("text", code): forms.Textarea(attrs={"rows": 2, "maxlength": 500})
+            for code in SITE_LANGUAGES
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for code in SITE_LANGUAGES:
+            self.fields[DashboardQuote.field_name("text", code)].widget.attrs.setdefault("placeholder", "Текст цитаты")
+            self.fields[DashboardQuote.field_name("author", code)].widget.attrs.setdefault("placeholder", "Автор")
+
+    def clean(self):
+        cleaned = super().clean()
+        if not any((cleaned.get(DashboardQuote.field_name("text", code)) or "").strip() for code in SITE_LANGUAGES):
+            raise forms.ValidationError("Введите текст цитаты хотя бы на одном языке.")
+        return cleaned
+
+    @property
+    def language_rows(self):
+        from .uz_alphabet import LANGUAGE_LABELS
+
+        return [
+            {
+                "code": code,
+                "label": LANGUAGE_LABELS[code],
+                "text": self[DashboardQuote.field_name("text", code)],
+                "author": self[DashboardQuote.field_name("author", code)],
+            }
+            for code in SITE_LANGUAGES
+        ]
 
 
 class SiteRoleForm(AdminStyledModelForm):
@@ -600,7 +637,34 @@ class WebPlatformForm(AdminStyledModelForm):
 
         model = WebPlatform
 
-        fields = ["name", "url", "image_url", "usage_count", "is_active", "sort_order"]
+        fields = ["name", "url", "image_url", "logo", "usage_count", "is_active", "sort_order"]
+
+    LOGO_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif", "ico"}
+    LOGO_MAX_BYTES = 2 * 1024 * 1024
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["logo"].widget.attrs.update({"accept": ".png,.jpg,.jpeg,.webp,.gif,.ico", "class": "form-control"})
+
+    def clean_logo(self):
+        logo = self.cleaned_data.get("logo")
+        # False = "clear" was ticked; an existing file has no content_type to check.
+        if not logo or not hasattr(logo, "content_type"):
+            return logo
+        extension = logo.name.rsplit(".", 1)[-1].lower() if "." in logo.name else ""
+        if extension not in self.LOGO_EXTENSIONS:
+            raise forms.ValidationError("Логотип должен быть файлом PNG, JPG, WEBP, GIF или ICO.")
+        if logo.size > self.LOGO_MAX_BYTES:
+            raise forms.ValidationError("Логотип должен быть не больше 2 МБ.")
+        try:
+            from PIL import Image
+
+            Image.open(logo).verify()
+        except Exception:
+            raise forms.ValidationError("Файл не является изображением.")
+        finally:
+            logo.seek(0)
+        return logo
 
 
 
@@ -840,8 +904,10 @@ class UserForm(AdminStyledModelForm):
         roles = SiteRole.objects.filter(is_active=True).order_by("sort_order", "name")
         branches_qs = Branch.objects.filter(is_active=True)
         organizations_qs = Organization.objects.filter(is_active=True, branch__is_active=True)
-        if actor_is_branch_manager and actor_branch:
+        if actor is not None and not user_is_admin(actor):
+            # Only administrators may hand out administrator or branch-manager roles.
             roles = roles.exclude(is_admin_role=True).exclude(code__in=["branch_manager"])
+        if actor_is_branch_manager and actor_branch:
             branches_qs = branches_qs.filter(name=actor_branch)
             organizations_qs = organizations_qs.filter(branch__name=actor_branch)
             self.fields["branch"].initial = actor_branch

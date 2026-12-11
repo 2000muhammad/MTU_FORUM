@@ -1,11 +1,10 @@
 from .models import SiteLog
+from .security import client_ip
 
 
 def get_client_ip(request):
-    forwarded = request.META.get("HTTP_X_FORWARDED_FOR")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.META.get("REMOTE_ADDR") or None
+    ip = client_ip(request)
+    return None if ip == "unknown" else ip
 
 
 def write_site_log(request=None, *, level=SiteLog.Level.INFO, source="system", action="", message="", status_code=None, meta=None):

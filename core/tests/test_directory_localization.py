@@ -16,7 +16,8 @@ class DirectoryLocalizationTests(TestCase):
 
     def test_public_api_returns_translated_label_and_original_value(self):
         platform = Platform.objects.create(name='"Единое окно" АО «Ўзбекистон темир йўллари»')
-        station = Station.objects.create(platform=platform, name="Станция Салар")
+        station = Station.objects.create(name="Станция Салар")
+        station.platforms.add(platform)
 
         response = self.client.get(reverse("public_stations_api"), {"platform": platform.name, "lang": "en"})
 

@@ -29,10 +29,10 @@
     })();
   </script>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=20260920-animated-version-toggle">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=20261211-design">
   <link rel="stylesheet" href="{% static 'css/accessibility-panel.css' %}?v=20260602-premium">
   <link rel="stylesheet" href="{% static 'css/accessibility-compact.css' %}?v=20260611-access-content-scale">
-  <link rel="stylesheet" href="{% static 'css/mtu-loader.css' %}?v=20260916-loader-readable">
+  <link rel="stylesheet" href="{% static 'css/mtu-loader.css' %}?v=20261211-clean">
   <script src="{% static 'js/mtu-loader.js' %}?v=20260918-login-back" defer></script>
   <link rel="stylesheet" href="{% static 'css/solar-theme.css' %}?v=5-sunrise">
   <script src="{% static 'js/solar-theme.js' %}?v=7-resilient-location" defer></script>
@@ -208,7 +208,7 @@
       const accessUnderline = document.querySelector('[data-access-underline]');
       const accessReduceMotion = document.querySelector('[data-access-reduce-motion]');
       const accessLargeCursor = document.querySelector('[data-access-large-cursor]');
-      const voiceLangs = { ru: 'ru-RU', uz: 'uz-UZ', 'uz-cyrl': 'uz-UZ', en: 'en-US' };
+      const voiceLangs = { ru: 'ru-RU', uz: 'uz-UZ', 'uz-new': 'uz-UZ', 'uz-cyrl': 'uz-UZ', en: 'en-US' };
       const pageLang = (root.lang || 'ru').toLowerCase();
       const voiceLang = voiceLangs[pageLang] || voiceLangs[pageLang.split('-')[0]] || 'ru-RU';
       const clean = (value) => (value || '').replace(/\s+/g, ' ').trim();

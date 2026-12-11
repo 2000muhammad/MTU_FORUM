@@ -2,6 +2,8 @@
 
 import re
 
+from .uz_alphabet import UZ_NEW, latin_to_new_latin
+
 
 POSITION_TRANSLATIONS = {
     "Начальник станции": {"uz": "Stansiya boshlig‘i", "uz-cyrl": "Станция бошлиғи", "en": "Station chief"},
@@ -42,6 +44,8 @@ def _latinize(value):
 def localize_directory_name(value, language):
     """Return a display-only translation while preserving the stored source value."""
     value = str(value or "").strip()
+    if language == UZ_NEW:
+        return latin_to_new_latin(localize_directory_name(value, "uz"))
     language = language if language in {"ru", "uz", "uz-cyrl", "en"} else "ru"
     if not value or language == "ru":
         return value

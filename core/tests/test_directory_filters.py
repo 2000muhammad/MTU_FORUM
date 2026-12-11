@@ -65,25 +65,54 @@ class DirectoryFilterTests(TestCase):
 
         self.assertEqual(list(response.context["station_rows"].object_list), [self.active_station])
 
-    def test_same_station_name_is_allowed_for_different_platforms(self):
+    def test_one_station_serves_several_platforms(self):
         platform_a = Platform.objects.create(name="Platform A", code="platform-a")
         platform_b = Platform.objects.create(name="Platform B", code="platform-b")
-
-        first = Station.objects.create(
-            platform=platform_a,
+        platform_c = Platform.objects.create(name="Platform C", code="platform-c")
+        shared = Station.objects.create(
             branch=self.branch_one,
             organization=self.organization_one,
             name="Shared station",
         )
-        second = Station.objects.create(
-            platform=platform_b,
-            branch=self.branch_one,
-            organization=self.organization_one,
-            name="Shared station",
-        )
+        shared.platforms.add(platform_a, platform_b)
 
-        self.assertNotEqual(first.pk, second.pk)
-        self.assertEqual(Station.objects.filter(name="Shared station").count(), 2)
+        for platform, expected in ((platform_a, True), (platform_b, True), (platform_c, False)):
+            ids = [row["id"] for row in self.client.get(reverse("public_stations_api"), {"platform": platform.name}).json()["results"]]
+            self.assertEqual(shared.pk in ids, expected, platform.name)
+            self.assertEqual(ids.count(shared.pk), int(expected))
+        row = next(
+            row for row in self.client.get(reverse("public_stations_api")).json()["results"] if row["id"] == shared.pk
+        )
+        self.assertEqual(row["platform_ids"], [platform_a.pk, platform_b.pk])
+
+        listing = self.client.get(
+            reverse("settings_section", kwargs={"section": "stations"}), {"station_platform": platform_b.pk}
+        )
+        self.assertEqual(list(listing.context["station_rows"].object_list), [shared])
+        self.assertContains(listing, "Platform A, Platform B")
+
+    def test_station_edit_form_saves_several_platforms(self):
+        platform_a = Platform.objects.create(name="Platform A", code="platform-a")
+        platform_b = Platform.objects.create(name="Platform B", code="platform-b")
+        data = {
+            "section": "station",
+            "action": "save",
+            "record_id": self.active_station.pk,
+            "branch": self.branch_one.pk,
+            "organization": self.organization_one.pk,
+            "name": self.active_station.name,
+            "sort_order": "1",
+            "is_active": "on",
+        }
+        url = reverse("settings_section", kwargs={"section": "stations"})
+
+        self.client.post(url, {**data, "platforms": [platform_a.pk, platform_b.pk]})
+        self.assertEqual(set(self.active_station.platforms.all()), {platform_a, platform_b})
+
+        # the React editor still posts a single "platform"
+        self.client.post(url, {**data, "platform": platform_b.pk})
+        self.assertEqual(set(self.active_station.platforms.all()), {platform_b})
+        self.assertEqual(Station.objects.filter(name=self.active_station.name).count(), 1)
 
     def test_new_directory_form_uses_first_available_sort_order(self):
         for order in (1, 2, 3, 5):
@@ -119,44 +148,86 @@ class DirectoryFilterTests(TestCase):
         self.assertRedirects(response, reverse("settings_section", kwargs={"section": "platforms"}))
         self.assertEqual(Platform.objects.get(name="Gap platform").sort_order, 4)
 
-    def test_multi_scope_station_creation_builds_selected_combinations(self):
+    def _add_station(self, **extra):
+        data = {
+            "section": "station",
+            "action": "save",
+            "multi_scope": "1",
+            "branch_ids": [self.branch_one.pk, self.branch_two.pk],
+            "organization_ids": [self.organization_one.pk, self.organization_two.pk],
+            "name": "Multi enterprise",
+            "sort_order": "4",
+            "is_active": "on",
+        }
+        data.update(extra)
+        return self.client.post(reverse("settings_section", kwargs={"section": "stations"}), data, follow=True)
+
+    def test_station_creation_makes_one_record_for_several_platforms(self):
         platform_a = Platform.objects.create(name="Multi platform A")
         platform_b = Platform.objects.create(name="Multi platform B")
-        response = self.client.post(
-            reverse("settings_section", kwargs={"section": "stations"}),
-            {
-                "section": "station",
-                "action": "save",
-                "multi_scope": "1",
-                "platform_ids": [platform_a.pk, platform_b.pk],
-                "branch_ids": [self.branch_one.pk, self.branch_two.pk],
-                "organization_ids": [self.organization_one.pk, self.organization_two.pk],
-                "name": "Multi enterprise",
-                "sort_order": "4",
-                "is_active": "on",
-            },
+
+        response = self._add_station(
+            platform_ids=[platform_a.pk, platform_b.pk],
+            branch_ids=[self.branch_one.pk],
+            organization_ids=[self.organization_one.pk],
         )
 
         self.assertRedirects(response, reverse("settings_section", kwargs={"section": "stations"}))
-        created = Station.objects.filter(name="Multi enterprise")
-        self.assertEqual(created.count(), 4)
-        self.assertEqual(set(created.values_list("platform_id", flat=True)), {platform_a.pk, platform_b.pk})
-        self.assertEqual(set(created.values_list("organization_id", flat=True)), {self.organization_one.pk, self.organization_two.pk})
+        created = Station.objects.get(name="Multi enterprise")
+        self.assertEqual(set(created.platforms.all()), {platform_a, platform_b})
+        self.assertContains(response, "Создано записей: 1.")
+
+    def test_adding_same_station_again_extends_its_platforms(self):
+        platform_a = Platform.objects.create(name="Multi platform A")
+        platform_b = Platform.objects.create(name="Multi platform B")
+        scope = {"branch_ids": [self.branch_one.pk], "organization_ids": [self.organization_one.pk]}
+
+        self._add_station(platform_ids=[platform_a.pk], **scope)
+        self._add_station(platform_ids=[platform_b.pk], **scope)
+
+        created = Station.objects.get(name="Multi enterprise")
+        self.assertEqual(set(created.platforms.all()), {platform_a, platform_b})
+
+    def test_position_creation_makes_one_record_for_several_platforms(self):
+        platform_a = Platform.objects.create(name="Position platform A")
+        platform_b = Platform.objects.create(name="Position platform B")
+        url = reverse("settings_section", kwargs={"section": "positions"})
+        data = {
+            "section": "position",
+            "action": "save",
+            "multi_scope": "1",
+            "branch_ids": [self.branch_one.pk],
+            "organization_ids": [self.organization_one.pk],
+            "name": "Single platform position",
+            "is_active": "on",
+        }
+
+        self.client.post(url, {**data, "platform_ids": [platform_a.pk, platform_b.pk]})
+
+        created = Position.objects.get(name="Single platform position")
+        self.assertEqual(set(created.platforms.all()), {platform_a, platform_b})
+
+    def test_station_creation_requires_a_platform(self):
+        response = self._add_station()
+
+        self.assertFalse(Station.objects.filter(name="Multi enterprise").exists())
+        self.assertContains(response, "Выберите хотя бы одну платформу.")
 
     def test_station_and_position_forms_render_multi_scope_choices(self):
         Platform.objects.create(name="Form platform")
         station_response = self.client.get(reverse("settings_section", kwargs={"section": "stations"}))
         position_response = self.client.get(reverse("settings_section", kwargs={"section": "positions"}))
         for response in (station_response, position_response):
-            self.assertContains(response, 'name="platform_ids"')
+            self.assertContains(response, 'type="checkbox" name="platform_ids"')
+            self.assertContains(response, 'type="checkbox" name="platforms"')
             self.assertContains(response, 'name="branch_ids"')
             self.assertContains(response, 'name="organization_ids"')
             self.assertContains(response, 'name="multi_scope" value="1"')
 
     def test_station_excel_export_and_sample_include_platform(self):
         platform = Platform.objects.create(name="Export platform", code="export-platform")
-        self.active_station.platform = platform
-        self.active_station.save(update_fields=["platform"])
+        second = Platform.objects.create(name="Second export platform")
+        self.active_station.platforms.add(platform, second)
 
         export_response = self.client.get(
             reverse("dictionary_excel", kwargs={"section": "stations", "mode": "export"})
@@ -166,7 +237,7 @@ class DirectoryFilterTests(TestCase):
         )
 
         self.assertIn("platform", export_response.context["headers"])
-        self.assertEqual(export_response.context["rows"][0][1], platform.name)
+        self.assertEqual(export_response.context["rows"][0][1], "Export platform; Second export platform")
         self.assertIn("platform", sample_response.context["headers"])
 
     def test_position_excel_import_assigns_platform(self):
@@ -188,7 +259,96 @@ class DirectoryFilterTests(TestCase):
 
         self.assertRedirects(response, reverse("settings_section", kwargs={"section": "positions"}))
         imported = Position.objects.get(name="Imported position")
-        self.assertEqual(imported.platform, platform)
+        self.assertEqual(list(imported.platforms.all()), [platform])
+
+    def _import(self, section, headers, rows, filename="import.xlsx", content=None):
+        upload = SimpleUploadedFile(
+            filename,
+            content if content is not None else build_xlsx(headers, rows),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        return self.client.post(
+            reverse("dictionary_excel", kwargs={"section": section, "mode": "import"}),
+            {"file": upload},
+            follow=True,
+        )
+
+    def test_station_sample_file_imports_into_empty_directories(self):
+        # The downloadable sample names a platform, branch and organization that
+        # do not exist yet; an administrator's import must create them.
+        response = self._import(
+            "stations",
+            ["id", "platform", "branch", "organization", "name", "code", "is_active", "sort_order"],
+            [["", "MTU FORUM", "Toshkent filiali", "Axborot texnologiyalari markazi", "Станция Ахангаран", "AG", "1", "10"]],
+        )
+
+        station = Station.objects.get(name="Станция Ахангаран")
+        self.assertEqual(station.platform_names, "MTU FORUM")
+        self.assertEqual(station.branch.name, "Toshkent filiali")
+        self.assertEqual(station.organization.name, "Axborot texnologiyalari markazi")
+        self.assertEqual(station.organization.branch, station.branch)
+        self.assertContains(response, "Импортировано строк: 1.")
+
+    def test_station_import_accepts_russian_headers_and_reports_skipped_rows(self):
+        response = self._import(
+            "stations",
+            ["Филиал", "Организация", "Название", "Код"],
+            [
+                [self.branch_one.name, self.organization_one.name, "Russian header station", "RHS"],
+                ["", "", "No branch station", "NBS"],
+            ],
+        )
+
+        self.assertTrue(Station.objects.filter(name="Russian header station", branch=self.branch_one).exists())
+        self.assertFalse(Station.objects.filter(name="No branch station").exists())
+        self.assertContains(response, "Импортировано строк: 1.")
+        self.assertContains(response, "Пропущено строк: 1.")
+        self.assertContains(response, "строка 3: не указан филиал")
+
+    def test_station_import_same_name_in_another_organization(self):
+        response = self._import(
+            "stations",
+            ["branch", "organization", "name"],
+            [[self.branch_one.name, "Second north organization", self.active_station.name]],
+        )
+
+        self.assertContains(response, "Импортировано строк: 1.")
+        self.assertEqual(Station.objects.filter(name=self.active_station.name).count(), 2)
+        self.active_station.refresh_from_db()
+        self.assertEqual(self.active_station.organization, self.organization_one)
+
+    def test_station_import_reads_several_platforms_from_one_cell(self):
+        self._import(
+            "stations",
+            ["platform", "branch", "organization", "name"],
+            [["Import platform A; Import platform B", self.branch_one.name, self.organization_one.name, "Two platform station"]],
+        )
+
+        station = Station.objects.get(name="Two platform station")
+        self.assertEqual(station.platform_names, "Import platform A, Import platform B")
+
+    def test_import_rejects_non_xlsx_file_with_message(self):
+        response = self._import("stations", [], [], filename="stations.csv", content=b"name;code\nA;B\n")
+
+        self.assertContains(response, "Не удалось прочитать файл")
+
+    def test_import_reads_first_sheet_even_if_not_named_sheet1(self):
+        import io
+        import zipfile
+
+        source = zipfile.ZipFile(io.BytesIO(build_xlsx(
+            ["branch", "organization", "name"],
+            [[self.branch_one.name, self.organization_one.name, "Renamed sheet station"]],
+        )))
+        renamed = io.BytesIO()
+        with zipfile.ZipFile(renamed, "w") as target:
+            for item in source.namelist():
+                data = source.read(item).replace(b"sheet1.xml", b"data7.xml")
+                target.writestr(item.replace("sheet1.xml", "data7.xml"), data)
+
+        self._import("stations", [], [], content=renamed.getvalue())
+
+        self.assertTrue(Station.objects.filter(name="Renamed sheet station").exists())
 
     def test_position_organization_filter(self):
         response = self.client.get(
@@ -314,7 +474,7 @@ class DirectoryFilterTests(TestCase):
         self.north_position.refresh_from_db()
         self.assertEqual(self.north_position.organization, self.organization_two)
         self.assertEqual(self.north_position.branch, self.branch_two)
-        self.assertEqual(self.north_position.platform, platform)
+        self.assertEqual(list(self.north_position.platforms.all()), [platform])
 
     def test_bulk_move_without_organization_is_validated(self):
         response = self.client.post(
@@ -411,23 +571,23 @@ class DirectoryRoleVisibilityTests(TestCase):
             branch=self.branch_b, name="Organization B", code="organization-b"
         )
         self.station_platform_a = Station.objects.create(
-            platform=self.platform_a,
             branch=self.branch_a,
             organization=self.organization_a,
             name="Shared name",
         )
+        self.station_platform_a.platforms.add(self.platform_a)
         self.station_platform_b = Station.objects.create(
-            platform=self.platform_b,
             branch=self.branch_a,
             organization=self.organization_a,
-            name="Shared name",
+            name="Second name",
         )
+        self.station_platform_b.platforms.add(self.platform_b)
         self.station_scope_b = Station.objects.create(
-            platform=self.platform_b,
             branch=self.branch_b,
             organization=self.organization_b,
             name="Shared name",
         )
+        self.station_scope_b.platforms.add(self.platform_b)
         self.branch_role = SiteRole.objects.create(name="Branch manager", code="branch_manager")
         self.organization_role = SiteRole.objects.create(name="Organization manager", code="organization_manager")
 

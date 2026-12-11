@@ -1,5 +1,5 @@
 from io import BytesIO
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 import html
 import re
 import xml.etree.ElementTree as ET
@@ -77,7 +77,64 @@ def build_xlsx(headers, rows):
     return output.getvalue()
 
 
+HEADER_ALIASES = {
+    "№": "id", "ид": "id",
+    "платформа": "platform", "platforma": "platform",
+    "филиал": "branch", "filial": "branch",
+    "организация": "organization", "tashkilot": "organization",
+    "название": "name", "наименование": "name", "nomi": "name",
+    "код": "code", "kod": "code",
+    "активно": "is_active", "активен": "is_active", "статус": "is_active", "faol": "is_active",
+    "порядок": "sort_order", "сортировка": "sort_order", "tartib": "sort_order",
+    "ссылка": "url", "адрес": "url",
+}
+
+
+class ExcelParseError(ValueError):
+    """The uploaded file is not a readable .xlsx workbook."""
+
+
+def normalize_header(value):
+    key = str(value or "").strip().strip("*").strip().lower()
+    return HEADER_ALIASES.get(key, key)
+
+
+def _first_sheet_path(archive):
+    """Path of the first worksheet as listed in the workbook (not always sheet1.xml)."""
+    names = archive.namelist()
+    main = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    rel = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+    pkg = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+    try:
+        workbook = ET.fromstring(archive.read("xl/workbook.xml"))
+        first = workbook.find(f"{main}sheets/{main}sheet")
+        rels = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+        for item in rels.findall(f"{pkg}Relationship"):
+            if first is not None and item.attrib.get("Id") == first.attrib.get(f"{rel}id"):
+                target = item.attrib.get("Target", "").lstrip("/")
+                path = target if target.startswith("xl/") else f"xl/{target}"
+                if path in names:
+                    return path
+    except (KeyError, ET.ParseError):
+        pass
+    if "xl/worksheets/sheet1.xml" in names:
+        return "xl/worksheets/sheet1.xml"
+    sheets = sorted(name for name in names if name.startswith("xl/worksheets/") and name.endswith(".xml"))
+    if not sheets:
+        raise ExcelParseError("no worksheet")
+    return sheets[0]
+
+
 def parse_xlsx(file_obj):
+    try:
+        return _parse_xlsx(file_obj)
+    except ExcelParseError:
+        raise
+    except (BadZipFile, KeyError, IndexError, ValueError, ET.ParseError) as exc:
+        raise ExcelParseError(str(exc)) from exc
+
+
+def _parse_xlsx(file_obj):
     with ZipFile(file_obj) as archive:
         shared_strings = []
         if "xl/sharedStrings.xml" in archive.namelist():
@@ -86,7 +143,7 @@ def parse_xlsx(file_obj):
             for item in root.findall("x:si", ns):
                 shared_strings.append("".join(node.text or "" for node in item.findall(".//x:t", ns)))
 
-        sheet = ET.fromstring(archive.read("xl/worksheets/sheet1.xml"))
+        sheet = ET.fromstring(archive.read(_first_sheet_path(archive)))
         ns = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
         rows = []
         for row in sheet.findall(".//x:row", ns):
@@ -107,8 +164,14 @@ def parse_xlsx(file_obj):
             rows.append(values)
     if not rows:
         return []
-    headers = [value.strip().lower() for value in rows[0]]
-    return [dict(zip(headers, row)) for row in rows[1:] if any(str(value).strip() for value in row)]
+    headers = [normalize_header(value) for value in rows[0]]
+    result = []
+    for row in rows[1:]:
+        if not any(str(value).strip() for value in row):
+            continue
+        padded = list(row) + [""] * (len(headers) - len(row))
+        result.append(dict(zip(headers, padded)))
+    return result
 
 
 def truthy(value):

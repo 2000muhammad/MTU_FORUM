@@ -2,16 +2,55 @@
 {% load ui_i18n %}
 {% block page_title %}{% tr 'internal_messages' %}{% endblock %}
 {% block content %}
-<section class="internal-messages-shell">
+<style>
+  /* Messenger layout: list on the left, conversation on the right. */
+  .im2{display:grid;grid-template-columns:minmax(280px,350px) minmax(0,1fr);gap:16px;height:calc(100vh - 150px);min-height:480px}
+  .im2 .internal-sidebar{display:flex;flex-direction:column;gap:0;min-height:0;padding:18px 14px 14px;border-radius:22px;background:var(--surface,#fff);overflow:hidden}
+  .im2-head{position:relative!important;z-index:30!important;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 4px 12px}
+  .im2-head h2{margin:0;font-size:22px;font-weight:800}
+  .im2-write{position:relative}
+  .im2-write>summary{list-style:none;cursor:pointer;padding:9px 18px;border-radius:999px;background:var(--brand,#1f8a78);color:#fff;font-weight:800;font-size:14px;user-select:none}
+  .im2-write>summary::-webkit-details-marker{display:none}
+  .im2-write[open]>summary{filter:brightness(.92)}
+  .im2-write-panel{position:absolute;z-index:20;top:calc(100% + 8px);right:0;width:min(320px,82vw);display:grid;gap:8px;padding:12px;border:1px solid var(--line);border-radius:18px;background:#fff;box-shadow:0 18px 48px rgba(15,35,50,.18)}
+  html[data-theme=dark] .im2-write-panel{background:#12242c}
+  .im2-write-panel .internal-compose-box{margin:0}
+  .im2-search{position:relative;margin:0 0 10px}
+  .im2-search svg{position:absolute;left:14px;top:50%;width:16px;height:16px;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+  .im2-search input{width:100%;height:40px;padding:0 14px 0 38px;border:0;border-radius:999px;background:color-mix(in srgb,var(--text,#17324a) 7%,transparent);color:var(--text);font:inherit;font-size:14px;outline:none}
+  .im2-search input:focus{box-shadow:0 0 0 2px color-mix(in srgb,var(--brand,#1f8a78) 45%,transparent)}
+  .im2 .internal-list{flex:1;min-height:0;overflow:auto;display:grid;align-content:start;gap:2px;margin:0;padding:0}
+  .im2 .internal-chat-row{display:grid;grid-template-columns:46px minmax(0,1fr) auto;align-items:center;gap:12px;padding:9px 8px;border:0;border-radius:14px;background:transparent;color:var(--text);text-decoration:none}
+  .im2 .internal-chat-row:hover{background:color-mix(in srgb,var(--text,#17324a) 5%,transparent)}
+  .im2 .internal-chat-row.active{background:color-mix(in srgb,var(--brand,#1f8a78) 14%,transparent)}
+  .im2 .internal-avatar{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;color:#fff;font-weight:800;font-size:14px;letter-spacing:.02em;background:linear-gradient(135deg,hsl(var(--im2-hue,170) 62% 52%),hsl(calc(var(--im2-hue,170) + 28) 62% 40%))}
+  .im2 .internal-row-body{display:grid;gap:3px;min-width:0}
+  .im2 .internal-row-body strong{font-size:14.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .im2 .internal-row-body small{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .im2-meta{display:grid;justify-items:end;gap:5px;align-self:start;padding-top:3px}
+  .im2-meta time{color:var(--muted);font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
+  .im2-meta b{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--brand,#1f8a78);color:#fff;font-size:11.5px;line-height:20px;text-align:center}
+  .im2 .internal-empty{margin:18px 8px;color:var(--muted);font-size:14px;text-align:center}
+  .im2-contacts{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+  .im2-contacts>summary{cursor:pointer;padding:4px 6px;color:var(--muted);font-size:13px;font-weight:700}
+  .im2-contacts .internal-contacts{max-height:170px;overflow:auto;margin:6px 0 0;padding:0;border:0}
+  .im2-contacts .internal-contacts h3{display:none}
+  .im2 .internal-chat-pane{display:flex;flex-direction:column;min-height:0;border-radius:22px;background:color-mix(in srgb,var(--brand,#1f8a78) 9%,var(--surface,#fff));overflow:hidden}
+  .im2 .internal-thread{flex:1;min-height:0;overflow:auto}
+  .im2 .internal-start{flex:1;display:grid;place-content:center;justify-items:center;gap:18px;padding:24px;text-align:center}
+  .im2 .internal-start svg{width:112px;height:112px;animation:im2-bob 3.2s ease-in-out infinite}
+  .im2 .internal-start p{margin:0;padding:8px 16px;border-radius:999px;background:color-mix(in srgb,var(--text,#17324a) 9%,transparent);color:var(--muted);font-size:14px}
+  @keyframes im2-bob{50%{transform:translateY(-6px)}}
+  @media (prefers-reduced-motion:reduce){.im2 .internal-start svg{animation:none}}
+  @media (max-width:860px){.im2{grid-template-columns:1fr;height:auto}.im2 .internal-sidebar{max-height:70vh}.im2 .internal-chat-pane{min-height:60vh}}
+</style>
+<section class="internal-messages-shell im2">
   <aside class="internal-sidebar glass-card">
-    <div class="internal-sidebar-head">
-      <div>
-        <span class="eyebrow">MTU FORUM</span>
-        <h2>Сообщения</h2>
-      </div>
-      <a class="btn btn-sm btn-outline-light" href="{% url 'admin_chat_list' %}">Telegram</a>
-    </div>
-
+    <div class="im2-head">
+      <h2>Сообщения</h2>
+      <details class="im2-write">
+        <summary>Написать</summary>
+        <div class="im2-write-panel">
     <details class="internal-compose-box" open>
       <summary>Новый чат</summary>
       <form method="post" class="internal-mini-form">
@@ -53,21 +92,37 @@
       </form>
     </details>
 
-    <div class="internal-list">
-      {% for row in chats %}
-      <a class="internal-chat-row {% if active_chat and active_chat.id == row.item.id %}active{% endif %}" href="{% url 'internal_messages_detail' row.item.id %}">
-        <span class="internal-avatar">{{ row.title|slice:":1"|upper }}</span>
-        <span class="internal-row-body">
-          <strong>{{ row.title }}</strong>
-          <small>{% if row.last %}{{ row.last.text|truncatechars:52 }}{% else %}Новый чат{% endif %}</small>
-        </span>
-        {% if row.unread %}<b>{{ row.unread }}</b>{% endif %}
-      </a>
-      {% empty %}
-      <p class="internal-empty">Чатов пока нет.</p>
-      {% endfor %}
+          <a class="btn btn-sm btn-outline-light" href="{% url 'admin_chat_list' %}">Диалоги Telegram</a>
+        </div>
+      </details>
     </div>
 
+    <label class="im2-search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" id="im2Search" placeholder="Найти чат" aria-label="Найти чат" autocomplete="off">
+    </label>
+
+    <div class="internal-list" id="im2List">
+      {% for row in chats %}
+      <a class="internal-chat-row {% if active_chat and active_chat.id == row.item.id %}active{% endif %}" href="{% url 'internal_messages_detail' row.item.id %}" data-im2-title="{{ row.title|lower }}">
+        <span class="internal-avatar" data-im2-avatar="{{ row.title }}"></span>
+        <span class="internal-row-body">
+          <strong>{{ row.title }}</strong>
+          <small>{% if row.last %}{% if row.last.sender_id == user.id %}Вы: {% endif %}{% if row.last.is_deleted %}Сообщение удалено{% else %}{{ row.last.text|truncatechars:52 }}{% endif %}{% else %}Новый чат{% endif %}</small>
+        </span>
+        <span class="im2-meta">
+          {% if row.last %}<time datetime="{{ row.last.created_at|date:'c' }}">{{ row.last.created_at|date:'d.m' }}</time>{% endif %}
+          {% if row.unread %}<b>{{ row.unread }}</b>{% endif %}
+        </span>
+      </a>
+      {% empty %}
+      <p class="internal-empty">Чатов пока нет. Нажмите «Написать».</p>
+      {% endfor %}
+      <p class="internal-empty" id="im2NoMatch" hidden>Ничего не найдено.</p>
+    </div>
+
+    <details class="im2-contacts"{% if contacts %} open{% endif %}>
+      <summary>Контакты</summary>
     <div class="internal-contacts">
       <h3>Контакты</h3>
       {% for contact in contacts %}
@@ -94,6 +149,7 @@
       <p class="internal-empty">Контактов пока нет.</p>
       {% endfor %}
     </div>
+    </details>
   </aside>
 
   <main class="internal-chat-pane glass-card">
@@ -172,8 +228,17 @@
     </form>
     {% else %}
     <div class="internal-start">
-      <h2>Выберите чат</h2>
-      <p>Создайте личный чат, группу или контакт в левой панели.</p>
+      <svg viewBox="0 0 120 120" role="img" aria-label="">
+        <ellipse cx="60" cy="108" rx="30" ry="5" fill="rgba(15,35,50,.12)"/>
+        <path d="M22 34a14 14 0 0 1 14-14h48a14 14 0 0 1 14 14v34a14 14 0 0 1-14 14H58L40 98V82h-4a14 14 0 0 1-14-14Z" fill="#1f9e8a"/>
+        <path d="M22 60v8a14 14 0 0 0 14 14h4v16l18-16h26a14 14 0 0 0 14-14v-8Z" fill="#17806f"/>
+        <rect x="36" y="34" width="20" height="24" rx="8" fill="#fff"/><rect x="64" y="34" width="20" height="24" rx="8" fill="#fff"/>
+        <circle cx="48" cy="47" r="5" fill="#12303a"/><circle cx="76" cy="47" r="5" fill="#12303a"/>
+        <circle cx="50" cy="45" r="1.6" fill="#fff"/><circle cx="78" cy="45" r="1.6" fill="#fff"/>
+        <path d="M50 67q10 8 20 0" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/>
+        <circle cx="98" cy="20" r="9" fill="#ffc24a"/><path d="M94 20h8M98 16v8" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>
+      </svg>
+      <p>Выберите чат слева или начните новый.</p>
     </div>
     {% endif %}
   </main>
@@ -183,5 +248,35 @@
 <script>
 const internalThread = document.getElementById('internalThread');
 if (internalThread) internalThread.scrollTop = internalThread.scrollHeight;
+
+// Avatars: initials and a colour derived from the name.
+document.querySelectorAll('[data-im2-avatar]').forEach((avatar) => {
+  const name = avatar.dataset.im2Avatar.trim();
+  const words = name.split(/\s+/).filter(Boolean);
+  avatar.textContent = ((words[0] || '?')[0] + (words[1] ? words[1][0] : '')).toUpperCase();
+  let hash = 0;
+  for (const ch of name) hash = (hash * 31 + ch.codePointAt(0)) % 360;
+  avatar.style.setProperty('--im2-hue', hash);
+});
+
+// Search box filters the chat list.
+const im2Search = document.getElementById('im2Search');
+if (im2Search) im2Search.addEventListener('input', () => {
+  const query = im2Search.value.trim().toLowerCase();
+  let shown = 0;
+  const rows = document.querySelectorAll('#im2List .internal-chat-row');
+  rows.forEach((row) => {
+    const match = !query || row.dataset.im2Title.includes(query);
+    row.hidden = !match;
+    if (match) shown += 1;
+  });
+  document.getElementById('im2NoMatch').hidden = !(rows.length && !shown);
+});
+
+// The "Написать" panel closes on an outside click.
+document.addEventListener('click', (event) => {
+  const write = document.querySelector('.im2-write');
+  if (write && write.open && !write.contains(event.target)) write.open = false;
+});
 </script>
 {% endblock %}

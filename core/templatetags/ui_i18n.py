@@ -2,6 +2,8 @@ from django import template
 from django.conf import settings
 from django.utils.translation import get_language
 
+from core.uz_alphabet import UZ_NEW, derive_new_latin
+
 register = template.Library()
 
 
@@ -2276,6 +2278,11 @@ UI["ru"].update({"open_editor": "Открыть редактор"})
 UI["uz"].update({"open_editor": "Tahrirlovchini ochish"})
 UI["uz-cyrl"].update({"open_editor": "Таҳрирловчини очиш"})
 UI["en"].update({"open_editor": "Open editor"})
+
+# Özbekça (reformed Latin alphabet) is the same language as "uz" written with
+# ö, ğ, ş, ç, so its interface texts are derived instead of translated again.
+UI[UZ_NEW] = derive_new_latin(UI["uz"])
+
 
 def _lang(context=None):
     request = context.get("request") if context else None

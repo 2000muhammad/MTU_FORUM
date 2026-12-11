@@ -226,5 +226,25 @@ EXTRA_TEXTS["en"].update({
 })
 
 
+def _to_new_latin(value):
+    """Current Uzbek Latin (o', g', sh, ch) -> reformed Latin (ö, ğ, ş, ç).
+
+    The bot runs as a separate process, so this mirrors core/uz_alphabet.py.
+    """
+    import re
+
+    value = re.sub(r"([Ss])['’‘ʻ]([Hh])", lambda m: m.group(1) + "\u0000" + m.group(2), value)
+    for source, target in (("O", "Ö"), ("o", "ö"), ("G", "Ğ"), ("g", "ğ")):
+        value = re.sub(source + "[‘ʻ'`]", target, value)
+    value = re.sub(r"S[Hh]", "Ş", value).replace("sh", "ş")
+    value = re.sub(r"C[Hh]", "Ç", value).replace("ch", "ç")
+    return value.replace("\u0000", "")
+
+
+# Özbekça: the same texts as "uz", written in the reformed alphabet.
+TEXTS["uz-new"] = {key: _to_new_latin(value) for key, value in TEXTS["uz"].items()}
+EXTRA_TEXTS["uz-new"] = {key: _to_new_latin(value) for key, value in EXTRA_TEXTS["uz"].items()}
+
+
 def t(lang, key):
     return EXTRA_TEXTS.get(lang, EXTRA_TEXTS["ru"]).get(key) or TEXTS.get(lang, TEXTS["ru"]).get(key, TEXTS["ru"].get(key, key))

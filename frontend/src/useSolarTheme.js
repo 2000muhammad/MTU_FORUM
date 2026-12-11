@@ -188,7 +188,8 @@ export function useSolarTheme(language = "ru") {
   };
   const format = (value) =>
     value && schedule?.tzid
-      ? new Intl.DateTimeFormat(language, {
+      ? // "uz-new" (Özbekça) is a site code, not a browser locale.
+        new Intl.DateTimeFormat(language === "uz-new" ? "uz" : language, {
           timeZone: schedule.tzid,
           hour: "2-digit",
           minute: "2-digit",

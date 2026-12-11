@@ -785,7 +785,46 @@ Object.assign(en, {
 
 const dictionaries = { uz, "uz-cyrl": uzCyrl, en };
 
-function latinToCyrillic(value) {
+// Özbekça — the reformed Uzbek Latin alphabet: o‘→ö, g‘→ğ, sh→ş, ch→ç.
+// Links, placeholders and a few foreign words keep their spelling.
+const newLatinProtected =
+  /https?:\/\/\S+|\{[^{}]*\}|\b(?:dashboard|chrome|whatsapp|push|hash|cache|shell|english|refresh|checkbox|switch|search|share|ssh)\b/gi;
+
+function convertNewLatinSegment(value) {
+  return value
+    .replace(/([Ss])['’‘ʻ]([Hh])/g, "$1\u0000$2")
+    .replace(/O[‘ʻ'`]/g, "Ö")
+    .replace(/o[‘ʻ'`]/g, "ö")
+    .replace(/G[‘ʻ'`]/g, "Ğ")
+    .replace(/g[‘ʻ'`]/g, "ğ")
+    .replace(/S[Hh]/g, "Ş")
+    .replace(/sh/g, "ş")
+    .replace(/C[Hh]/g, "Ç")
+    .replace(/ch/g, "ç")
+    .replaceAll("\u0000", "");
+}
+
+export function latinToNewLatin(value) {
+  if (typeof value !== "string") return value;
+  let result = "";
+  let position = 0;
+  for (const match of value.matchAll(newLatinProtected)) {
+    result += convertNewLatinSegment(value.slice(position, match.index)) + match[0];
+    position = match.index + match[0].length;
+  }
+  return result + convertNewLatinSegment(value.slice(position));
+}
+
+// Deep copy of an "uz" value (string, array or object) in the reformed alphabet.
+export function deriveNewLatin(value) {
+  if (Array.isArray(value)) return value.map(deriveNewLatin);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, deriveNewLatin(item)]));
+  }
+  return latinToNewLatin(value);
+}
+
+export function latinToCyrillic(value) {
   const pairs = [
     ["O‘", "Ў"],
     ["O'", "Ў"],
@@ -876,7 +915,11 @@ export function createTranslator(language = "ru") {
   return (text, values = {}) => {
     let result =
       dictionary[text] ||
-      (language === "uz-cyrl" && uz[text] ? latinToCyrillic(uz[text]) : text);
+      (language === "uz-cyrl" && uz[text]
+        ? latinToCyrillic(uz[text])
+        : language === "uz-new" && uz[text]
+          ? latinToNewLatin(uz[text])
+          : text);
     Object.entries(values).forEach(([key, value]) => {
       result = result.replaceAll(`{${key}}`, String(value));
     });

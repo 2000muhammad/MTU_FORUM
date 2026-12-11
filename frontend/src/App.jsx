@@ -44,8 +44,10 @@ import {
   XCircle,
 } from "lucide-react";
 import { api, postLegacyForm } from "./api";
-import { createTranslator } from "./i18n";
+import { createTranslator, deriveNewLatin } from "./i18n";
 import { useSolarTheme } from "./useSolarTheme";
+import NowCard from "./NowCard";
+import { NowLanguageProvider } from "./now/siteI18n";
 import { VersionSwitch } from "./VersionSwitch";
 import { AccessibilityControl } from "./AccessibilityControl";
 
@@ -391,6 +393,9 @@ function Layout({ boot, config, children }) {
             {sidebarCollapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
           </button>
         </div>
+        <NowLanguageProvider language={boot.language}>
+          <NowCard folded={sidebarCollapsed} />
+        </NowLanguageProvider>
         <div className="side-navigation">
           <nav className="category-rail" aria-label={tr("Навигация")}>
             {Object.entries(categoryMeta).map(([key, item]) => {
@@ -597,7 +602,8 @@ function Layout({ boot, config, children }) {
                 <span>
                   {(boot.language || "ru")
                     .toUpperCase()
-                    .replace("UZ-CYRL", "ЎЗ")}
+                    .replace("UZ-CYRL", "ЎЗ")
+                    .replace("UZ-NEW", "ÖZ")}
                 </span>
               </button>
               {languageOpen && (
@@ -610,6 +616,9 @@ function Layout({ boot, config, children }) {
                   </a>
                   <a href={languageHref("uz")}>
                     UZ <span>O‘zbekcha</span>
+                  </a>
+                  <a href={languageHref("uz-new")}>
+                    ÖZ <span>Özbekça</span>
                   </a>
                   <a href={languageHref("uz-cyrl")}>
                     ЎЗ <span>Ўзбекча</span>
@@ -784,6 +793,8 @@ const dashboardQuotes = {
     { text: "The road is completed by the one who keeps moving.", author: "Uzbek wisdom" },
   ],
 };
+
+dashboardQuotes["uz-new"] = deriveNewLatin(dashboardQuotes.uz);
 
 function pickFreshQuote(language, length) {
   if (!length) return 0;
@@ -1556,7 +1567,7 @@ function DirectoryPage({ kind, boot }) {
           .toLowerCase()
           .includes(query.toLowerCase());
         return matchesQuery &&
-          (!platformFilter || String(row.platform_id) === platformFilter) &&
+          (!platformFilter || (row.platform_ids || []).map(String).includes(platformFilter)) &&
           (!branchFilter || String(row.branch_id) === branchFilter) &&
           (!organizationFilter || String(row.organization_id) === organizationFilter) &&
           (!statusFilter || (statusFilter === "active") === row.is_active);
@@ -1603,7 +1614,7 @@ function DirectoryPage({ kind, boot }) {
                 name: "",
                 branch_id: "",
                 organization_id: "",
-                platform_id: "",
+                platform_ids: [],
                 sort_order: 0,
                 is_active: true,
               })
@@ -1745,7 +1756,7 @@ function DirectoryPage({ kind, boot }) {
                 section,
                 action: "save",
                 record_id: editing.id,
-                platform: form.get("platform"),
+                platforms: form.getAll("platforms"),
                 branch: form.get("branch"),
                 organization: form.get("organization"),
                 name: form.get("name"),
@@ -1781,13 +1792,20 @@ function DirectoryPage({ kind, boot }) {
                   </select>
                 </label>
               )}
-            <label>
-              {tr("Платформа")}
-              <select name="platform" defaultValue={editing.platform_id} required>
-                <option value="">{tr("Выберите платформу")}</option>
-                {(data.platforms || []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-              </select>
-            </label>
+            <fieldset className="platform-checks">
+              <legend>{tr("Платформы")}</legend>
+              {(data.platforms || []).map((x) => (
+                <label key={x.id} className="check">
+                  <input
+                    type="checkbox"
+                    name="platforms"
+                    value={x.id}
+                    defaultChecked={(editing.platform_ids || []).map(String).includes(String(x.id))}
+                  />{" "}
+                  {x.name}
+                </label>
+              ))}
+            </fieldset>
             {!boot.user.is_organization_manager && (
               <label>
                 {tr("Организация")}
@@ -1896,7 +1914,7 @@ function RequestEditorPage({ language }) {
     syncEmbeddedTheme(event);
     try {
       const path = event.currentTarget.contentWindow.location.pathname;
-      if (/^\/app\/requests\/?$/.test(path) || /^\/(ru|uz|uz-cyrl|en)\/requests\/?$/.test(path)) {
+      if (/^\/app\/requests\/?$/.test(path) || /^\/(ru|uz|uz-new|uz-cyrl|en)\/requests\/?$/.test(path)) {
         navigate(returnPath, { replace: true });
       }
     } catch (_) {

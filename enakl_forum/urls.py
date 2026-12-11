@@ -56,6 +56,7 @@ urlpatterns += i18n_patterns(
     path("login/face/", views.face_login_view, name="face_login"),
 
     path("logout/", views.logout_view, name="logout"),
+    path("password-reset/confirm/<uidb64>/<token>/", views.password_reset_confirm_view, name="password_reset_confirm"),
 
     path("profile/", views.profile, name="profile"),
     path("profile/telegram/link/", views.telegram_profile_link, name="telegram_profile_link"),

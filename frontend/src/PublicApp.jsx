@@ -22,12 +22,17 @@ import {
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "./api";
-import { createTranslator } from "./i18n";
+import { createTranslator, deriveNewLatin } from "./i18n";
 import { useSolarTheme } from "./useSolarTheme";
 import { VersionSwitch } from "./VersionSwitch";
 import { AccessibilityControl } from "./AccessibilityControl";
+import NowCard from "./NowCard";
+import { NowLanguageProvider } from "./now/siteI18n";
 
-const languageLabels = { ru: "RU", uz: "UZ", "uz-cyrl": "ЎЗ", en: "EN" };
+const languageLabels = { ru: "RU", uz: "UZ", "uz-new": "ÖZ", "uz-cyrl": "ЎЗ", en: "EN" };
+const languageNames = { ru: "Русский", uz: "O‘zbekcha", "uz-new": "Özbekça", "uz-cyrl": "Ўзбекча", en: "English" };
+// Özbekça texts are the "uz" texts written in the reformed alphabet.
+const withNewLatin = (table) => ({ ...table, "uz-new": deriveNewLatin(table.uz) });
 
 function PublicTools({ language, legacyUrl }) {
   const tr = createTranslator(language);
@@ -95,13 +100,7 @@ function PublicTools({ language, legacyUrl }) {
               <a key={code} href={`?lang=${code}`}>
                 {label}
                 <span>
-                  {code === "ru"
-                    ? "Русский"
-                    : code === "en"
-                      ? "English"
-                      : code === "uz"
-                        ? "O‘zbekcha"
-                        : "Ўзбекча"}
+                  {languageNames[code]}
                 </span>
               </a>
             ))}
@@ -318,12 +317,12 @@ function PublicFormAssistant({ language, values, labels, success }) {
   const dragState = useRef(null);
   const moved = useRef(false);
   const positionRef = useRef(position);
-  const assistantCopy = {
+  const assistantCopy = withNewLatin({
     ru: { title: "AI-помощник", intro: "Помогу заполнить заявку без ошибок.", progress: "Заполнено", next: "Следующее поле", focus: "Перейти к полю", check: "Проверить форму", ready: "Все поля заполнены. Проверьте данные и отправьте заявку.", sent: "Заявка успешно отправлена. Спасибо!", tips: { platform: "Выберите нужную корпоративную платформу из списка.", full_name: "Введите фамилию, имя и отчество полностью.", pnfl: "ПИНФЛ должен содержать ровно 14 цифр.", passport: "Введите 2 латинские буквы и 7 цифр, например AB1234567.", company: "Выберите предприятие из предложенного списка.", position: "Выберите вашу должность из списка.", phone: "Введите номер Узбекистана в формате +998-XX-XXX-XX-XX.", cause: "Кратко и понятно опишите причину получения доступа." } },
     uz: { title: "AI yordamchi", intro: "Arizani xatosiz to'ldirishga yordam beraman.", progress: "To'ldirildi", next: "Keyingi maydon", focus: "Maydonga o'tish", check: "Formani tekshirish", ready: "Barcha maydonlar to'ldirildi. Ma'lumotlarni tekshirib, arizani yuboring.", sent: "Ariza muvaffaqiyatli yuborildi. Rahmat!", tips: { platform: "Kerakli korporativ platformani ro'yxatdan tanlang.", full_name: "Familiya, ism va otangiz ismini to'liq kiriting.", pnfl: "JSHSHIR aynan 14 ta raqamdan iborat bo'lishi kerak.", passport: "2 ta lotin harfi va 7 ta raqam kiriting, masalan AB1234567.", company: "Korxonani taklif qilingan ro'yxatdan tanlang.", position: "Lavozimingizni ro'yxatdan tanlang.", phone: "O'zbekiston raqamini +998-XX-XXX-XX-XX formatida kiriting.", cause: "Kirish olish sababini qisqa va aniq yozing." } },
     "uz-cyrl": { title: "AI ёрдамчи", intro: "Аризани хатосиз тўлдиришга ёрдам бераман.", progress: "Тўлдирилди", next: "Кейинги майдон", focus: "Майдонга ўтиш", check: "Формани текшириш", ready: "Барча майдонлар тўлдирилди. Маълумотларни текшириб, аризани юборинг.", sent: "Ариза муваффақиятли юборилди. Раҳмат!", tips: { platform: "Керакли корпоратив платформани рўйхатдан танланг.", full_name: "Фамилия, исм ва отангиз исмини тўлиқ киритинг.", pnfl: "ЖШШИР айнан 14 та рақамдан иборат бўлиши керак.", passport: "2 та лотин ҳарфи ва 7 та рақам киритинг, масалан AB1234567.", company: "Корхонани таклиф қилинган рўйхатдан танланг.", position: "Лавозимингизни рўйхатдан танланг.", phone: "Ўзбекистон рақамини +998-XX-XXX-XX-XX форматида киритинг.", cause: "Кириш олиш сабабини қисқа ва аниқ ёзинг." } },
     en: { title: "AI assistant", intro: "I will help you complete the request without errors.", progress: "Completed", next: "Next field", focus: "Go to field", check: "Check form", ready: "All fields are complete. Review the details and submit the request.", sent: "The request was submitted successfully. Thank you!", tips: { platform: "Select the required corporate platform from the list.", full_name: "Enter your full surname, first name, and patronymic.", pnfl: "PINFL must contain exactly 14 digits.", passport: "Enter 2 Latin letters and 7 digits, for example AB1234567.", company: "Select your company from the suggested list.", position: "Select your position from the list.", phone: "Enter an Uzbekistan number in +998-XX-XXX-XX-XX format.", cause: "Briefly describe why you need access." } },
-  }[language];
+  })[language];
   const fields = [
     ["platform", labels.platform, Boolean(values.platform)],
     ["full_name", labels.full_name, values.full_name.trim().length >= 5],
@@ -480,12 +479,12 @@ function PublicRequest({ data }) {
       setBusy(false);
     }
   };
-  const copy = {
+  const copy = withNewLatin({
     ru: { steps: ["Данные", "Проверка", "Готово"], searchPlatform: "Найти платформу…", searchCompany: "Найти предприятие…", searchPosition: "Найти должность…", sent: "Заявка отправлена", number: "Номер заявки", next: "Мы передали данные ответственному сотруднику.", another: "Подать ещё одну заявку", online: "Все системы работают", today: "Заявок сегодня", done: "Обработано", average: "Среднее время", minutes: "мин.", hours: "ч.", days: "дн." },
     uz: { steps: ["Ma’lumotlar", "Tekshirish", "Tayyor"], searchPlatform: "Platformani qidiring…", searchCompany: "Korxonani qidiring…", searchPosition: "Lavozimni qidiring…", sent: "Ariza yuborildi", number: "Ariza raqami", next: "Ma’lumotlar mas’ul xodimga yuborildi.", another: "Yana ariza yuborish", online: "Barcha tizimlar ishlamoqda", today: "Bugungi arizalar", done: "Bajarildi", average: "O‘rtacha vaqt", minutes: "daq.", hours: "soat", days: "kun" },
     "uz-cyrl": { steps: ["Маълумотлар", "Текшириш", "Тайёр"], searchPlatform: "Платформани қидиринг…", searchCompany: "Корхонани қидиринг…", searchPosition: "Лавозимни қидиринг…", sent: "Ариза юборилди", number: "Ариза рақами", next: "Маълумотлар масъул ходимга юборилди.", another: "Яна ариза юбориш", online: "Барча тизимлар ишламоқда", today: "Бугунги аризалар", done: "Бажарилди", average: "Ўртача вақт", minutes: "дақ.", hours: "соат", days: "кун" },
     en: { steps: ["Details", "Review", "Done"], searchPlatform: "Search platform…", searchCompany: "Search company…", searchPosition: "Search position…", sent: "Request submitted", number: "Request number", next: "The details were sent to the responsible employee.", another: "Submit another request", online: "All systems operational", today: "Requests today", done: "Completed", average: "Average time", minutes: "min", hours: "hr", days: "d" },
-  }[data.language] || null;
+  })[data.language] || null;
   const requiredReady = values.platform && values.full_name && /^[0-9]{14}$/.test(values.pnfl) && values.passport && values.company && values.position && values.phone && values.cause;
   const activeStep = success ? 3 : requiredReady ? 2 : 1;
   const formatDuration = (minutes) => {
@@ -530,6 +529,11 @@ function PublicRequest({ data }) {
             <div><strong>{publicStats.requests_today || 0}</strong><span>{copy.today}</span></div>
             <div><strong>{publicStats.completed_today || 0}</strong><span>{copy.done}</span></div>
             <div><strong>{formatDuration(publicStats.average_processing_minutes)}</strong><span>{copy.average}</span></div>
+          </div>
+          <div className="login-now">
+            <NowLanguageProvider language={data.language}>
+              <NowCard />
+            </NowLanguageProvider>
           </div>
         </section>
         <form className="public-react-card request-form" onSubmit={submit}>
@@ -775,6 +779,11 @@ function Login({ data }) {
               <b>{tr("Защищённый вход")}</b>
               <small>{tr("Сессия и права доступа управляются Django")}</small>
             </div>
+          </div>
+          <div className="login-now">
+            <NowLanguageProvider language={data.language}>
+              <NowCard />
+            </NowLanguageProvider>
           </div>
         </section>
         <form className="public-react-card login-react-card" onSubmit={submit}>

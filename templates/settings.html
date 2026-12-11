@@ -76,7 +76,7 @@
       <div class="directory-results-meta">Показано {{ station_rows.start_index }}–{{ station_rows.end_index }} из {{ station_rows.paginator.count }}</div>
       <form method="post" class="crud-form add-form branch-station-add">
         {% csrf_token %}<input type="hidden" name="section" value="station"><input type="hidden" name="action" value="save"><input type="hidden" name="multi_scope" value="1">
-        <label>Платформа<details class="directory-multi-picker" data-multi-picker><summary>Выберите платформы</summary><div>{% for platform in platforms %}<label><input type="checkbox" name="platform_ids" value="{{ platform.id }}">{{ platform.name }}</label>{% endfor %}</div></details></label>
+        <label>Платформа<details class="directory-multi-picker" data-multi-picker><summary>Выберите платформы</summary><div>{% for platform in platforms %}<label><input type="checkbox" name="platform_ids" value="{{ platform.id }}"><span>{{ platform.name }}</span></label>{% endfor %}</div></details></label>
         {% if not ui_user_is_branch_manager and not ui_user_is_organization_manager %}<label>{% tr 'branch' %}<details class="directory-multi-picker" data-multi-picker data-branch-picker><summary>Выберите филиалы</summary><div>{% for branch in branches %}<label><input type="checkbox" name="branch_ids" value="{{ branch.id }}">{{ branch.name }}</label>{% endfor %}</div></details></label>{% endif %}
         {% if not ui_user_is_organization_manager %}<label>{% tr 'organization' %}<details class="directory-multi-picker" data-multi-picker data-organization-picker><summary>Выберите организации</summary><div>{% for organization in organizations %}<label data-branch="{{ organization.branch_id }}"><input type="checkbox" name="organization_ids" value="{{ organization.id }}">{{ organization.name }}</label>{% endfor %}</div></details></label>{% endif %}
         <label>{% tr 'name' %}{{ station_form.name }}</label>
@@ -110,10 +110,10 @@
         <div class="crud-row branch-station-row directory-compact-row">
           <input class="form-check-input directory-row-check" type="checkbox" name="selected_ids" value="{{ item.id }}" form="station-bulk-form" aria-label="Выбрать {{ item.name }}">
           <div class="directory-row-main"><strong>{{ item.name }}</strong><small>{{ item.code|default:'Без кода' }}</small></div>
-          <div class="directory-row-scope"><span>{{ item.platform.name|default:'Без платформы' }}</span><small>{{ item.branch.name|default:'Без филиала' }} · {{ item.organization.name|default:'Без организации' }}</small></div>
+          <div class="directory-row-scope"><span>{{ item.platform_names|default:'Без платформы' }}</span><small>{{ item.branch.name|default:'Без филиала' }} · {{ item.organization.name|default:'Без организации' }}</small></div>
           <span class="directory-status {% if item.is_active %}is-active{% else %}is-inactive{% endif %}">{% if item.is_active %}Активно{% else %}Отключено{% endif %}</span>
           <span class="directory-order">№ {{ item.sort_order }}</span>
-          <button class="btn btn-outline-info btn-sm" type="button" data-directory-edit data-dialog="station-edit-dialog" data-id="{{ item.id }}" data-name="{{ item.name }}" data-platform="{{ item.platform_id|default:'' }}" data-branch="{{ item.branch_id|default:'' }}" data-organization="{{ item.organization_id|default:'' }}" data-order="{{ item.sort_order }}" data-active="{% if item.is_active %}1{% else %}0{% endif %}">Редактировать</button>
+          <button class="btn btn-outline-info btn-sm" type="button" data-directory-edit data-dialog="station-edit-dialog" data-id="{{ item.id }}" data-name="{{ item.name }}" data-platforms="{{ item.platform_ids_csv }}" data-branch="{{ item.branch_id|default:'' }}" data-organization="{{ item.organization_id|default:'' }}" data-order="{{ item.sort_order }}" data-active="{% if item.is_active %}1{% else %}0{% endif %}">Редактировать</button>
         </div>
         {% empty %}<p class="text-secondary">{% tr 'no_records' %}</p>{% endfor %}
       </div>
@@ -126,7 +126,7 @@
         <form method="post" class="directory-edit-form">
           {% csrf_token %}<input type="hidden" name="section" value="station"><input type="text" name="record_id" hidden readonly>
           <div class="directory-dialog-head"><div><small>Предприятие</small><h3>Редактирование</h3></div><button type="button" class="directory-dialog-close" data-dialog-close aria-label="Закрыть">×</button></div>
-          <label>Платформа<select class="form-select" name="platform"><option value="">Выберите платформу</option>{% for platform in platforms %}<option value="{{ platform.id }}">{{ platform.name }}</option>{% endfor %}</select></label>
+          <fieldset class="directory-platform-checks"><legend>Платформы</legend>{% for platform in platforms %}<label><input class="form-check-input" type="checkbox" name="platforms" value="{{ platform.id }}"><span>{{ platform.name }}</span></label>{% empty %}<small>Сначала добавьте платформу.</small>{% endfor %}</fieldset>
           {% if not ui_user_is_branch_manager and not ui_user_is_organization_manager %}<label>Филиал<select class="form-select" name="branch" required data-directory-branch><option value="">Выберите филиал</option>{% for branch in branches %}<option value="{{ branch.id }}">{{ branch.name }}</option>{% endfor %}</select></label>{% endif %}
           {% if not ui_user_is_organization_manager %}<label>Организация<select class="form-select" name="organization" required data-directory-organization><option value="">Выберите организацию</option>{% for organization in organizations %}<option value="{{ organization.id }}" data-branch="{{ organization.branch_id }}">{{ organization.name }}</option>{% endfor %}</select></label>{% endif %}
           <label>Название<input class="form-control" name="name" required></label>
@@ -172,7 +172,7 @@
       <div class="directory-results-meta">Показано {{ position_rows.start_index }}–{{ position_rows.end_index }} из {{ position_rows.paginator.count }}</div>
       <form method="post" class="crud-form add-form branch-position-add">
         {% csrf_token %}<input type="hidden" name="section" value="position"><input type="hidden" name="action" value="save"><input type="hidden" name="multi_scope" value="1">
-        <label>Платформа<details class="directory-multi-picker" data-multi-picker><summary>Выберите платформы</summary><div>{% for platform in platforms %}<label><input type="checkbox" name="platform_ids" value="{{ platform.id }}">{{ platform.name }}</label>{% endfor %}</div></details></label>
+        <label>Платформа<details class="directory-multi-picker" data-multi-picker><summary>Выберите платформы</summary><div>{% for platform in platforms %}<label><input type="checkbox" name="platform_ids" value="{{ platform.id }}"><span>{{ platform.name }}</span></label>{% endfor %}</div></details></label>
         {% if not ui_user_is_branch_manager and not ui_user_is_organization_manager %}<label>{% tr 'branch' %}<details class="directory-multi-picker" data-multi-picker data-branch-picker><summary>Выберите филиалы</summary><div>{% for branch in branches %}<label><input type="checkbox" name="branch_ids" value="{{ branch.id }}">{{ branch.name }}</label>{% endfor %}</div></details></label>{% endif %}
         {% if not ui_user_is_organization_manager %}<label>{% tr 'organization' %}<details class="directory-multi-picker" data-multi-picker data-organization-picker><summary>Выберите организации</summary><div>{% for organization in organizations %}<label data-branch="{{ organization.branch_id }}"><input type="checkbox" name="organization_ids" value="{{ organization.id }}">{{ organization.name }}</label>{% endfor %}</div></details></label>{% endif %}
         <label>{% tr 'name' %}{{ position_form.name }}</label>
@@ -206,10 +206,10 @@
         <div class="crud-row position-row branch-position-row directory-compact-row">
           <input class="form-check-input directory-row-check" type="checkbox" name="selected_ids" value="{{ item.id }}" form="position-bulk-form" aria-label="Выбрать {{ item.name }}">
           <div class="directory-row-main"><strong>{{ item.name }}</strong><small>Должность</small></div>
-          <div class="directory-row-scope"><span>{{ item.platform.name|default:'Без платформы' }}</span><small>{{ item.branch.name|default:'Без филиала' }} · {{ item.organization.name|default:'Без организации' }}</small></div>
+          <div class="directory-row-scope"><span>{{ item.platform_names|default:'Без платформы' }}</span><small>{{ item.branch.name|default:'Без филиала' }} · {{ item.organization.name|default:'Без организации' }}</small></div>
           <span class="directory-status {% if item.is_active %}is-active{% else %}is-inactive{% endif %}">{% if item.is_active %}Активно{% else %}Отключено{% endif %}</span>
           <span class="directory-order">№ {{ item.sort_order }}</span>
-          <button class="btn btn-outline-info btn-sm" type="button" data-directory-edit data-dialog="position-edit-dialog" data-id="{{ item.id }}" data-name="{{ item.name }}" data-platform="{{ item.platform_id|default:'' }}" data-branch="{{ item.branch_id|default:'' }}" data-organization="{{ item.organization_id|default:'' }}" data-order="{{ item.sort_order }}" data-active="{% if item.is_active %}1{% else %}0{% endif %}">Редактировать</button>
+          <button class="btn btn-outline-info btn-sm" type="button" data-directory-edit data-dialog="position-edit-dialog" data-id="{{ item.id }}" data-name="{{ item.name }}" data-platforms="{{ item.platform_ids_csv }}" data-branch="{{ item.branch_id|default:'' }}" data-organization="{{ item.organization_id|default:'' }}" data-order="{{ item.sort_order }}" data-active="{% if item.is_active %}1{% else %}0{% endif %}">Редактировать</button>
         </div>
         {% empty %}<p class="text-secondary">{% tr 'no_records' %}</p>{% endfor %}
       </div>
@@ -222,7 +222,7 @@
         <form method="post" class="directory-edit-form">
           {% csrf_token %}<input type="hidden" name="section" value="position"><input type="text" name="record_id" hidden readonly>
           <div class="directory-dialog-head"><div><small>Должность</small><h3>Редактирование</h3></div><button type="button" class="directory-dialog-close" data-dialog-close aria-label="Закрыть">×</button></div>
-          <label>Платформа<select class="form-select" name="platform"><option value="">Выберите платформу</option>{% for platform in platforms %}<option value="{{ platform.id }}">{{ platform.name }}</option>{% endfor %}</select></label>
+          <fieldset class="directory-platform-checks"><legend>Платформы</legend>{% for platform in platforms %}<label><input class="form-check-input" type="checkbox" name="platforms" value="{{ platform.id }}"><span>{{ platform.name }}</span></label>{% empty %}<small>Сначала добавьте платформу.</small>{% endfor %}</fieldset>
           {% if not ui_user_is_branch_manager and not ui_user_is_organization_manager %}<label>Филиал<select class="form-select" name="branch" required data-directory-branch><option value="">Выберите филиал</option>{% for branch in branches %}<option value="{{ branch.id }}">{{ branch.name }}</option>{% endfor %}</select></label>{% endif %}
           {% if not ui_user_is_organization_manager %}<label>Организация<select class="form-select" name="organization" required data-directory-organization><option value="">Выберите организацию</option>{% for organization in organizations %}<option value="{{ organization.id }}" data-branch="{{ organization.branch_id }}">{{ organization.name }}</option>{% endfor %}</select></label>{% endif %}
           <label>Название<input class="form-control" name="name" required></label>
@@ -279,22 +279,25 @@
           <a class="btn btn-outline-warning btn-sm" href="{% url 'dictionary_excel' 'web-platforms' 'sample' %}">{% tr 'sample' %}</a>
         </div>
       </div>
-      <form method="post" class="crud-form web-platform-add-form">
+      <p class="web-platform-hint">Логотип берётся с сайта автоматически, если не загружен свой файл и не указан адрес картинки. Свой файл (PNG, JPG, WEBP, GIF, ICO до 2 МБ) имеет приоритет.</p>
+      <form method="post" enctype="multipart/form-data" class="crud-form web-platform-add-form">
         {% csrf_token %}<input type="hidden" name="section" value="web_platform"><input type="hidden" name="action" value="save">
-        <label>{% tr 'name' %}{{ web_platform_form.name }}</label><label>{% tr 'url' %}{{ web_platform_form.url }}</label><label>{% tr 'image_or_favicon' %}{{ web_platform_form.image_url }}</label><label>Открытий{{ web_platform_form.usage_count }}</label>
+        <label>{% tr 'name' %}{{ web_platform_form.name }}</label><label>{% tr 'url' %}{{ web_platform_form.url }}</label><label>{% tr 'image_or_favicon' %} (адрес, необязательно){{ web_platform_form.image_url }}</label><label>Загрузить логотип<input class="form-control" type="file" name="logo" accept=".png,.jpg,.jpeg,.webp,.gif,.ico"></label><label>Открытий{{ web_platform_form.usage_count }}</label>
         <label class="check-line">{{ web_platform_form.is_active }} {% tr 'active' %}</label><button class="btn btn-primary">{% tr 'add' %}</button>
       </form>
       {% include 'includes/directory_bulk_toolbar.html' with bulk_form_id='web-platform-bulk-form' bulk_section='web_platform_bulk' %}
       <div class="crud-list">
         {% for item in web_platforms %}
-        <form method="post" class="crud-row web-platform-row">
+        <form method="post" enctype="multipart/form-data" class="crud-row web-platform-row">
           <input class="form-check-input directory-row-check" type="checkbox" name="selected_ids" value="{{ item.id }}" form="web-platform-bulk-form" aria-label="Выбрать {{ item.name }}">
           {% csrf_token %}<input type="hidden" name="section" value="web_platform"><input type="hidden" name="id" value="{{ item.id }}">
+          <span class="web-platform-logo" title="{% if item.logo %}Загруженный файл{% elif item.image_url %}Адрес картинки{% else %}Значок сайта{% endif %}">{% if item.display_image_url %}<img src="{{ item.display_image_url }}" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode('WEB'))">{% else %}WEB{% endif %}</span>
           <input class="form-control" name="name" value="{{ item.name }}" placeholder="{% tr 'name' %}"><input class="form-control" name="url" value="{{ item.url }}" placeholder="{% tr 'url' %}"><input class="form-control" name="image_url" value="{{ item.image_url }}" placeholder="{% tr 'image_or_favicon' %}">
+          <span class="web-platform-upload"><input class="form-control" type="file" name="logo" accept=".png,.jpg,.jpeg,.webp,.gif,.ico" aria-label="Загрузить логотип">{% if item.logo %}<label class="check-line"><input class="form-check-input" type="checkbox" name="logo-clear"> убрать файл</label>{% endif %}</span>
           <input class="form-control small-input" type="number" name="usage_count" value="{{ item.usage_count }}" placeholder="Открытий">
           <input class="form-control small-input" type="number" name="sort_order" value="{{ item.sort_order }}">
           <label class="check-line"><input class="form-check-input" type="checkbox" name="is_active" {% if item.is_active %}checked{% endif %}> {% tr 'active' %}</label>
-          <button class="btn btn-outline-info" name="action" value="save">{% tr 'save' %}</button><button class="btn btn-outline-danger" name="action" value="delete" onclick="return confirm('{% tr 'delete_web_platform_confirm' %}')">{% tr 'delete' %}</button>
+          <button class="btn btn-outline-info" name="action" value="save">{% tr 'save' %}</button><button class="btn btn-outline-light" name="action" value="fetch_logo" title="Сохранить и заново найти логотип на сайте">Логотип с сайта</button><button class="btn btn-outline-danger" name="action" value="delete" onclick="return confirm('{% tr 'delete_web_platform_confirm' %}')">{% tr 'delete' %}</button>
         </form>
         {% empty %}<p class="text-secondary">{% tr 'no_records' %}</p>{% endfor %}
       </div>
@@ -499,29 +502,52 @@
       <div class="crud-head">
         <div><h2>Цитаты Dashboard</h2><span>Собственные цитаты имеют приоритет перед API Ninjas Quotes</span></div>
       </div>
-      <form method="post" class="crud-form quote-add-form">
+      <p class="quote-hint">Одна цитата — один модуль на всех языках. Достаточно заполнить один язык: остальные переведутся автоматически при сохранении. Три узбекских алфавита (O‘zbekcha, Özbekça, Ўзбекча) преобразуются друг в друга без перевода.</p>
+      <form method="post" class="quote-card quote-add-form">
         {% csrf_token %}<input type="hidden" name="section" value="quote"><input type="hidden" name="action" value="save">
-        <label>Язык{{ quote_form.language }}</label>
-        <label class="quote-text-field">Текст цитаты{{ quote_form.text }}</label>
-        <label>Автор{{ quote_form.author }}</label>
-        <label class="check-line">{{ quote_form.is_active }} Активно</label>
-        <button class="btn btn-primary">Добавить</button>
+        <div class="quote-card-head"><strong>Новая цитата</strong></div>
+        <div class="quote-languages">
+          {% for row in quote_form.language_rows %}
+          <div class="quote-language"><span lang="{{ row.code }}">{{ row.label }}</span>{{ row.text }}{{ row.author }}</div>
+          {% endfor %}
+        </div>
+        <div class="quote-card-actions">
+          <label class="check-line">{{ quote_form.is_active }} Активно</label>
+          <span></span>
+          <button class="btn btn-primary">Добавить и перевести</button>
+        </div>
       </form>
       {% include 'includes/directory_bulk_toolbar.html' with bulk_form_id='quote-bulk-form' bulk_section='quote_bulk' %}
       <div class="crud-list">
         {% for item in quotes %}
-        <form method="post" class="crud-row quote-row">
-          <input class="form-check-input directory-row-check" type="checkbox" name="selected_ids" value="{{ item.id }}" form="quote-bulk-form" aria-label="Выбрать цитату {{ item.id }}">
+        <form method="post" class="quote-card">
           {% csrf_token %}<input type="hidden" name="section" value="quote"><input type="hidden" name="id" value="{{ item.id }}">
-          <select class="form-select" name="language">
-            {% for value, label in item.LANGUAGE_CHOICES %}<option value="{{ value }}" {% if item.language == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-          </select>
-          <textarea class="form-control" name="text" rows="2" maxlength="500" required>{{ item.text }}</textarea>
-          <input class="form-control" name="author" value="{{ item.author }}" placeholder="Автор">
-          <input class="form-control small-input" type="number" min="0" name="sort_order" value="{{ item.sort_order }}">
-          <label class="check-line"><input class="form-check-input" type="checkbox" name="is_active" {% if item.is_active %}checked{% endif %}> Активно</label>
-          <button class="btn btn-outline-info" name="action" value="save">Сохранить</button>
-          <button class="btn btn-outline-danger" name="action" value="delete" onclick="return confirm('Удалить цитату?')">Удалить</button>
+          <div class="quote-card-head">
+            <label class="check-line"><input class="form-check-input directory-row-check" type="checkbox" name="selected_ids" value="{{ item.id }}" form="quote-bulk-form" aria-label="Выбрать цитату {{ item.id }}"> <strong>Цитата № {{ item.sort_order }}</strong></label>
+            <span class="directory-status {% if item.is_active %}is-active{% else %}is-inactive{% endif %}">{% if item.is_active %}Активно{% else %}Отключено{% endif %}</span>
+          </div>
+          <div class="quote-languages">
+            {% for row in item.language_rows %}
+            <div class="quote-language">
+              <span lang="{{ row.code }}">{{ row.label }}</span>
+              <textarea class="form-control" name="{{ row.text_field }}" rows="2" maxlength="500" placeholder="Текст цитаты">{{ row.text }}</textarea>
+              <input class="form-control" name="{{ row.author_field }}" value="{{ row.author }}" maxlength="180" placeholder="Автор">
+            </div>
+            {% endfor %}
+          </div>
+          <div class="quote-card-actions">
+            <label>Порядок <input class="form-control small-input" type="number" min="0" name="sort_order" value="{{ item.sort_order }}"></label>
+            <label class="check-line"><input class="form-check-input" type="checkbox" name="is_active" {% if item.is_active %}checked{% endif %}> Активно</label>
+            <label>Автоперевод
+              <select class="form-select" name="translate_from">
+                <option value="">только пустые языки</option>
+                {% for value, label in item.LANGUAGE_CHOICES %}<option value="{{ value }}">заново с «{{ label }}»</option>{% endfor %}
+              </select>
+            </label>
+            <span></span>
+            <button class="btn btn-outline-danger" name="action" value="delete" onclick="return confirm('Удалить цитату на всех языках?')">Удалить</button>
+            <button class="btn btn-outline-info" name="action" value="save">Сохранить</button>
+          </div>
         </form>
         {% empty %}<p class="text-secondary">Добавьте первую собственную цитату.</p>{% endfor %}
       </div>
@@ -530,12 +556,28 @@
   </div>
 </div>
 <style>
-  .quote-add-form{grid-template-columns:minmax(130px,.45fr) minmax(320px,1.6fr) minmax(180px,.7fr) auto auto}
-  .quote-add-form .quote-text-field textarea{min-height:70px;resize:vertical}
-  .quote-row{grid-template-columns:130px minmax(300px,1.7fr) minmax(170px,.7fr) 90px auto auto auto!important;align-items:center}
-  .quote-row textarea{min-height:64px;resize:vertical}
-  @media(max-width:1100px){.quote-add-form,.quote-row{grid-template-columns:1fr 1fr!important}.quote-add-form .quote-text-field,.quote-row textarea{grid-column:1/-1}}
-  @media(max-width:680px){.quote-add-form,.quote-row{grid-template-columns:1fr!important}.quote-add-form .quote-text-field,.quote-row textarea{grid-column:auto}}
+  .quote-hint,.web-platform-hint{margin:0 0 12px;color:var(--muted);font-size:13px}
+  .web-platform-row{display:flex!important;flex-wrap:wrap;align-items:center;gap:10px;padding-left:44px!important}
+  .web-platform-row>input.form-control{flex:1 1 170px;min-width:140px}
+  .web-platform-row>input.small-input{flex:0 0 90px;min-width:80px}
+  .web-platform-logo{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.7);overflow:hidden;font-size:11px;font-weight:700;color:#35506a}
+  .web-platform-logo img{width:100%;height:100%;object-fit:contain}
+  .web-platform-upload{display:flex;flex:1 1 230px;align-items:center;gap:8px;min-width:210px}
+  .web-platform-upload .check-line{white-space:nowrap;font-size:13px}
+  .quote-card{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.04)}
+  .quote-add-form{margin-bottom:14px}
+  .quote-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .quote-card-head .directory-row-check{position:static!important;transform:none!important;margin:0 6px 0 0}
+  .quote-languages{display:grid;gap:8px}
+  .quote-language{display:grid;grid-template-columns:110px minmax(0,1fr) minmax(150px,240px);gap:10px;align-items:start}
+  .quote-language>span{padding-top:9px;font-size:13px;font-weight:600;color:var(--muted)}
+  .quote-language textarea{min-height:58px;resize:vertical}
+  .quote-card-actions{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}
+  .quote-card-actions>span{flex:1}
+  .quote-card-actions label{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;color:var(--muted)}
+  .quote-card-actions .small-input{width:84px}
+  .quote-card-actions select{min-width:210px}
+  @media(max-width:820px){.quote-language{grid-template-columns:1fr}.quote-language>span{padding-top:0}}
   .settings-folder-nav{position:relative;min-width:0}
   .settings-folder-nav .settings-folders{
     display:flex;grid-template-columns:none;overflow-x:auto;overflow-y:hidden;
@@ -587,6 +629,10 @@
   .branch-station-add:has(.directory-multi-picker[open]),.branch-position-add:has(.directory-multi-picker[open]){z-index:120!important}
   .directory-multi-picker{position:relative;z-index:1;min-width:0}
   .directory-multi-picker[open]{z-index:130}
+  .directory-platform-checks{display:grid;gap:4px;margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:12px;max-height:190px;overflow:auto;min-width:0}
+  .directory-platform-checks legend{float:none;width:auto;margin:0;padding:0 6px;font-size:13px;color:var(--muted)}
+  .directory-platform-checks label{display:flex!important;align-items:center;gap:9px;min-height:32px;margin:0;padding:4px 6px;border-radius:9px;color:var(--text)!important;cursor:pointer}
+  .directory-platform-checks label:hover{background:rgba(68,215,182,.1)}
   .directory-multi-picker summary{display:flex;align-items:center;justify-content:space-between;min-height:40px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.055);color:var(--text);cursor:pointer;list-style:none;font-size:14px}
   .directory-multi-picker summary::-webkit-details-marker{display:none}
   .directory-multi-picker summary:after{content:'⌄';color:var(--muted);font-size:18px}
@@ -683,9 +729,13 @@ document.querySelectorAll('.branch-station-add, .branch-position-add').forEach((
   const branchPicker = form.querySelector('[data-branch-picker]');
   const organizationPicker = form.querySelector('[data-organization-picker]');
   const updateSummary = (picker) => {
-    const checked = [...picker.querySelectorAll('input[type="checkbox"]:checked')];
+    const checked = [...picker.querySelectorAll('input:checked')];
     const summary = picker.querySelector('summary');
     if (!summary) return;
+    if (picker.hasAttribute('data-single-picker')) {
+      summary.textContent = checked.length ? checked[0].closest('label').textContent.trim() : 'Выберите платформу';
+      return;
+    }
     const fallback = picker.hasAttribute('data-branch-picker') ? 'Выберите филиалы'
       : picker.hasAttribute('data-organization-picker') ? 'Выберите организации' : 'Выберите платформы';
     summary.textContent = checked.length ? `Выбрано: ${checked.length}` : fallback;
@@ -710,8 +760,9 @@ document.querySelectorAll('.branch-station-add, .branch-position-add').forEach((
       }
       updateOpenState();
     });
-    picker.querySelectorAll('input[type="checkbox"]').forEach((input) => input.addEventListener('change', () => {
+    picker.querySelectorAll('input[type="checkbox"], input[type="radio"]').forEach((input) => input.addEventListener('change', () => {
       updateSummary(picker);
+      if (picker.hasAttribute('data-single-picker')) picker.open = false;
       if (picker === branchPicker) syncOrganizations();
     }));
     updateSummary(picker);
@@ -855,10 +906,12 @@ document.addEventListener('click', (event) => {
       form.elements.namedItem('sort_order').value = button.dataset.order || '0';
       form.elements.namedItem('is_active').checked = button.dataset.active === '1';
 
-      const platform = form.elements.namedItem('platform');
+      const platformIds = (button.dataset.platforms || '').split(',').filter(Boolean);
+      form.querySelectorAll('input[name="platforms"]').forEach((input) => {
+        input.checked = platformIds.includes(input.value);
+      });
       const branch = form.elements.namedItem('branch');
       const organization = form.elements.namedItem('organization');
-      if (platform) platform.value = button.dataset.platform || '';
       if (branch) {
         branch.value = button.dataset.branch || '';
         branch.dispatchEvent(new Event('change'));

@@ -1,0 +1,34 @@
+/* Карточка «Ташкент: погода, дата, время» над меню (из styles.css сайта). */
+.now-card { display: grid; gap: 10px; margin: -8px 0 16px; padding: 12px 14px; border-radius: 14px; color: #eef3fa;
+  background: linear-gradient(135deg, #17375e 0%, color-mix(in srgb, var(--blue) 70%, #17375e) 100%); box-shadow: 0 6px 18px rgba(16, 32, 56, .18); }
+.now-card.night { background: linear-gradient(135deg, #0f1b2d 0%, #1d2d48 100%); }
+.now-top { display: flex; align-items: center; gap: 10px; }
+.now-place { display: grid; flex: 1; min-width: 0; line-height: 1.2; }
+.now-place strong { font-size: .95rem; }
+.now-place span { font-size: .85rem; color: #c9d6e8; font-variant-numeric: tabular-nums; }
+.uz-flag { flex: none; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .35); }
+.now-top > .uz-flag { align-self: flex-start; margin-top: 4px; } /* level with the city name, not the middle of the row */
+.now-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, .16); font-size: .8rem; color: #c9d6e8; }
+.now-bottom time { font-size: 1.15rem; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.now-card.folded { width: 100%; border: 0; cursor: pointer; font: inherit; padding: 8px 0; text-align: center; font-size: .82rem; margin: -4px 0 12px; }
+.now-card button { border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 9px;
+  width: auto; min-width: 0; margin: -4px -6px; padding: 4px 6px; transition: background .15s; }
+.now-card button:hover { background: rgba(255, 255, 255, .1); }
+.now-card button:focus-visible { outline: 2px solid #ffd166; outline-offset: 1px; }
+.now-card .now-bottom { margin: 0 -6px -4px; padding: 8px 6px 4px; border-radius: 0 0 9px 9px; }
+.now-top:hover .wx-rays { animation-duration: 3s; }
+.now-bottom > span { min-width: 0; line-height: 1.25; white-space: normal; }
+.now-bottom > time { flex: none; }
+.now-card .wx { flex: none; --wx-cloud: #e4ecf7; --wx-cloud-edge: #b9c8dc; overflow: visible; }
+@media (max-width: 800px) { .now-card.folded { display: none; } }
+:root[data-nav='top'] .now-card { display: none; }
+
+/* --- MTU FORUM: names the card's styles expect, and where the card sits --- */
+:root { --blue: var(--brand, #1f9e8a); --ink: var(--text, #17324a); }
+.side-v3 .now-card { margin: 0 12px 12px; }
+.side-v3.collapsed .now-card.folded { width: auto; margin: 0 8px 10px; padding: 8px 0; border-radius: 12px; }
+.login-now { max-width: 330px; margin-top: 22px; }
+.login-now .now-card { margin: 0; }
+.public-tools-now { max-width: 330px; }
+@media (max-width: 900px) { .login-now { max-width: none; } }

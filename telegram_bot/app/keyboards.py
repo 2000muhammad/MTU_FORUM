@@ -2,13 +2,14 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton,
 from app.texts import t
 
 
-LANGUAGE_CODES = ("ru", "uz", "uz-cyrl", "en")
+LANGUAGE_CODES = ("ru", "uz", "uz-new", "uz-cyrl", "en")
 
 
 def language_keyboard():
     return InlineKeyboardMarkup([[
         InlineKeyboardButton("RU", callback_data="lang:ru"),
         InlineKeyboardButton("UZ", callback_data="lang:uz"),
+        InlineKeyboardButton("ÖZ", callback_data="lang:uz-new"),
         InlineKeyboardButton("УЗ", callback_data="lang:uz-cyrl"),
         InlineKeyboardButton("EN", callback_data="lang:en"),
     ]])

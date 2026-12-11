@@ -51,7 +51,8 @@ class AutomaticCodeMixin:
 
 
 class Station(AutomaticCodeMixin, models.Model):
-    platform = models.ForeignKey("Platform", null=True, blank=True, on_delete=models.PROTECT, related_name="stations")
+    # One record can serve several platforms instead of being duplicated per platform.
+    platforms = models.ManyToManyField("Platform", blank=True, related_name="stations")
     branch = models.ForeignKey("Branch", null=True, blank=True, on_delete=models.PROTECT, related_name="stations")
     organization = models.ForeignKey("Organization", null=True, blank=True, on_delete=models.PROTECT, related_name="stations")
     name = models.CharField(max_length=180)
@@ -68,12 +69,25 @@ class Station(AutomaticCodeMixin, models.Model):
         ordering = ["branch__sort_order", "branch__name", "sort_order", "name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["platform", "branch", "organization", "name"],
-                name="unique_station_scope_name",
+                fields=["branch", "organization", "name"],
+                name="unique_station_branch_org_name",
             )
         ]
 
 
+
+    @property
+    def platform_list(self):
+        """Platforms of this record; uses the prefetch cache when there is one."""
+        return list(self.platforms.all())
+
+    @property
+    def platform_names(self):
+        return ", ".join(platform.name for platform in self.platform_list)
+
+    @property
+    def platform_ids_csv(self):
+        return ",".join(str(platform.pk) for platform in self.platform_list)
 
     def __str__(self):
 
@@ -84,7 +98,8 @@ class Station(AutomaticCodeMixin, models.Model):
 
 
 class Position(models.Model):
-    platform = models.ForeignKey("Platform", null=True, blank=True, on_delete=models.PROTECT, related_name="positions")
+    # One record can serve several platforms instead of being duplicated per platform.
+    platforms = models.ManyToManyField("Platform", blank=True, related_name="positions")
     branch = models.ForeignKey("Branch", null=True, blank=True, on_delete=models.PROTECT, related_name="positions")
     organization = models.ForeignKey("Organization", null=True, blank=True, on_delete=models.PROTECT, related_name="positions")
     name = models.CharField(max_length=180)
@@ -99,12 +114,25 @@ class Position(models.Model):
         ordering = ["branch__sort_order", "branch__name", "sort_order", "name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["platform", "branch", "organization", "name"],
-                name="unique_position_scope_name",
+                fields=["branch", "organization", "name"],
+                name="unique_position_branch_org_name",
             )
         ]
 
 
+
+    @property
+    def platform_list(self):
+        """Platforms of this record; uses the prefetch cache when there is one."""
+        return list(self.platforms.all())
+
+    @property
+    def platform_names(self):
+        return ", ".join(platform.name for platform in self.platform_list)
+
+    @property
+    def platform_ids_csv(self):
+        return ",".join(str(platform.pk) for platform in self.platform_list)
 
     def __str__(self):
 
@@ -206,24 +234,79 @@ class Platform(AutomaticCodeMixin, models.Model):
 
 
 class DashboardQuote(models.Model):
+    """A dashboard quote: one record holding the text and author in every site language."""
+
     LANGUAGE_CHOICES = [
         ("ru", "Русский"),
         ("uz", "O‘zbekcha"),
+        ("uz-new", "Özbekça"),
         ("uz-cyrl", "Ўзбекча"),
         ("en", "English"),
     ]
+    UZBEK_VARIANTS = ("uz", "uz-new", "uz-cyrl")
 
-    language = models.CharField(max_length=8, choices=LANGUAGE_CHOICES, default="ru")
-    text = models.TextField(max_length=500)
-    author = models.CharField(max_length=180, blank=True)
+    text_ru = models.TextField(max_length=500, blank=True)
+    text_uz = models.TextField(max_length=500, blank=True)
+    text_uz_new = models.TextField(max_length=500, blank=True)
+    text_uz_cyrl = models.TextField(max_length=500, blank=True)
+    text_en = models.TextField(max_length=500, blank=True)
+    author_ru = models.CharField(max_length=180, blank=True)
+    author_uz = models.CharField(max_length=180, blank=True)
+    author_uz_new = models.CharField(max_length=180, blank=True)
+    author_uz_cyrl = models.CharField(max_length=180, blank=True)
+    author_en = models.CharField(max_length=180, blank=True)
     is_active = models.BooleanField(default=True)
     sort_order = models.PositiveIntegerField(default=0)
 
     class Meta:
-        ordering = ["language", "sort_order", "id"]
+        ordering = ["sort_order", "id"]
 
     def __str__(self):
-        return f"{self.get_language_display()}: {self.text[:60]}"
+        return next((self.get_text(code)[:60] for code, _ in self.LANGUAGE_CHOICES if self.get_text(code)), f"Quote #{self.pk}")
+
+    @staticmethod
+    def field_name(prefix, language):
+        return f"{prefix}_{language.replace('-', '_')}"
+
+    def get_text(self, language):
+        return getattr(self, self.field_name("text", language), "") or ""
+
+    def get_author(self, language):
+        return getattr(self, self.field_name("author", language), "") or ""
+
+    def _localized(self, getter, language):
+        value = getter(language)
+        if value or language not in self.UZBEK_VARIANTS:
+            return value
+        # A missing Uzbek alphabet is derived from another one on the fly.
+        from .uz_alphabet import convert_uzbek
+
+        for source in self.UZBEK_VARIANTS:
+            if getter(source):
+                return convert_uzbek(getter(source), source, language)
+        return ""
+
+    def localized(self, language):
+        """``(text, author)`` for a language; the text is empty when there is no translation."""
+        text = self._localized(self.get_text, language)
+        author = self._localized(self.get_author, language)
+        if text and not author:
+            author = next((self.get_author(code) for code, _ in self.LANGUAGE_CHOICES if self.get_author(code)), "")
+        return text, author
+
+    @property
+    def language_rows(self):
+        return [
+            {
+                "code": code,
+                "label": label,
+                "text_field": self.field_name("text", code),
+                "author_field": self.field_name("author", code),
+                "text": self.get_text(code),
+                "author": self.get_author(code),
+            }
+            for code, label in self.LANGUAGE_CHOICES
+        ]
 
 
 class WebPlatform(models.Model):
@@ -233,6 +316,9 @@ class WebPlatform(models.Model):
     url = models.URLField(max_length=500, blank=True)
 
     image_url = models.URLField(max_length=500, blank=True)
+
+    # An uploaded logo wins over image_url; image_url wins over the site's /favicon.ico.
+    logo = models.FileField(upload_to="web-platforms/", blank=True)
 
     usage_count = models.PositiveIntegerField(default=0)
 
@@ -247,6 +333,18 @@ class WebPlatform(models.Model):
         ordering = ["sort_order", "name"]
 
 
+
+    @property
+    def display_image_url(self):
+        """The picture shown for this platform: uploaded logo, saved address or the site favicon."""
+        if self.logo:
+            return self.logo.url
+        if self.image_url:
+            return self.image_url
+        from urllib.parse import urlparse
+
+        parsed = urlparse(self.url or "")
+        return f"{parsed.scheme}://{parsed.netloc}/favicon.ico" if parsed.scheme and parsed.netloc else ""
 
     def __str__(self):
 

@@ -8,6 +8,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "dev-only-change-me")
 DEBUG = os.getenv("DJANGO_DEBUG", "1") == "1"
+if not DEBUG and SECRET_KEY in {"", "change-me", "dev-only-change-me"}:
+    from django.core.exceptions import ImproperlyConfigured
+
+    raise ImproperlyConfigured(
+        "DJANGO_SECRET_KEY must be set to a unique random value when DJANGO_DEBUG=0."
+    )
 ALLOWED_HOSTS = [h.strip() for h in os.getenv("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if h.strip()]
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
@@ -67,6 +73,10 @@ DATABASES = {
         "PORT": os.getenv("DB_PORT", ""),
     }
 }
+if DATABASES["default"]["ENGINE"].endswith("sqlite3"):
+    # Several requests write at once (presence heartbeat, site log, the page itself).
+    # Wait for the other writer instead of failing with "database is locked".
+    DATABASES["default"]["OPTIONS"] = {"timeout": 20, "transaction_mode": "IMMEDIATE"}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -79,6 +89,7 @@ LANGUAGE_CODE = "ru"
 LANGUAGES = [
     ("ru", _("Russian")),
     ("uz", _("Uzbek Latin")),
+    ("uz-new", _("Uzbek new Latin")),
     ("uz-cyrl", _("Uzbek Cyrillic")),
     ("en", _("English")),
 ]
@@ -120,3 +131,34 @@ API_NINJAS_API_KEY = os.getenv("API_NINJAS_API_KEY", "").strip()
 AUTO_MAINTENANCE_ENABLED = os.getenv("AUTO_MAINTENANCE_ENABLED", "0") == "1"
 AUTO_MAINTENANCE_INTERVAL = int(os.getenv("AUTO_MAINTENANCE_INTERVAL", str(24 * 60 * 60)))
 BACKUP_RETENTION_DAYS = int(os.getenv("BACKUP_RETENTION_DAYS", "14"))
+
+# --- Security hardening -----------------------------------------------------
+# Number of reverse proxies (nginx, load balancer) in front of Django. Only when
+# it is > 0 are X-Forwarded-For / X-Forwarded-Proto trusted; otherwise a client
+# could spoof its address and bypass the login lockout.
+TRUSTED_PROXY_COUNT = max(0, int(os.getenv("TRUSTED_PROXY_COUNT", "0")))
+if TRUSTED_PROXY_COUNT:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# One-time links from password-reset emails stay valid for one hour.
+PASSWORD_RESET_TIMEOUT = int(os.getenv("PASSWORD_RESET_TIMEOUT", "3600"))
+
+# The local image-hash comparison is not biometric authentication: a copy of a
+# profile photo passes it. Face login therefore works only through a configured
+# Face ID API unless this is explicitly switched on.
+FACE_LOCAL_FALLBACK_ENABLED = os.getenv("FACE_LOCAL_FALLBACK_ENABLED", "0") == "1"
+
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+
+# Cookies are sent over HTTPS only on a production server. Set SECURE_COOKIES=0
+# if the site is really served over plain HTTP.
+_secure_cookies = os.getenv("SECURE_COOKIES", "0" if DEBUG else "1") == "1"
+SESSION_COOKIE_SECURE = _secure_cookies
+CSRF_COOKIE_SECURE = _secure_cookies
+SECURE_SSL_REDIRECT = os.getenv("SECURE_SSL_REDIRECT", "0") == "1"
+SECURE_HSTS_SECONDS = int(os.getenv("SECURE_HSTS_SECONDS", "0"))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = os.getenv("SECURE_HSTS_INCLUDE_SUBDOMAINS", "0") == "1"

@@ -37,7 +37,7 @@ from django.core.files.base import ContentFile
 from django.core.mail import send_mail
 from django.core.management import call_command
 from django.core.paginator import Paginator
-from django.db import close_old_connections, transaction
+from django.db import IntegrityError, close_old_connections, transaction
 from django.db.models import Count, F, Max, Q
 from django.db.models.deletion import ProtectedError
 from django.http import HttpResponse, JsonResponse
@@ -48,6 +48,9 @@ from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 from django.utils.text import slugify
+from django.utils.encoding import force_bytes
+from django.utils.http import url_has_allowed_host_and_scheme, urlsafe_base64_decode, urlsafe_base64_encode
+from django.contrib.auth.tokens import default_token_generator
 
 from django.utils.decorators import method_decorator
 
@@ -61,9 +64,13 @@ from django.core.cache import cache
 from PIL import Image, ImageOps
 
 from .forms import ApiConfigurationForm, BotSubscriptionChannelForm, BranchForm, DashboardQuoteForm, DeveloperTaskForm, EmployeeProfileForm, ExternalApiConnectionForm, IntakeRequestForm, LoginForm, ManagerAccountForm, OrganizationForm, PlatformForm, PositionForm, SiteIntakeForm, SiteRoleForm, SiteSettingsForm, StationForm, StyledPasswordChangeForm, UserForm, UserInfoForm, UserProfileForm, WebPlatformForm
-from .excel_utils import build_xlsx, parse_xlsx, truthy
+from .excel_utils import ExcelParseError, build_xlsx, parse_xlsx, truthy
 from .models import AdminChatMessage, AdminChatThread, ApiConfiguration, BotSubscriptionChannel, Branch, DashboardQuote, DeveloperTask, ExternalApiConnection, IntakeRequest, IntakeRequestHistory, InternalChat, InternalChatMessage, InternalChatParticipant, InternalContact, LoginDevice, Organization, PeopleImportJob, Platform, Position, PublicDocument, PublicDocumentEvent, PublicDocumentSession, RequestNotification, SecurityThrottle, SiteLog, SiteRole, SiteSettings, Station, TelegramAccountLink, TelegramPasswordReset, UserPresence, UserProfile, WebPlatform, WebPlatformFavorite
 from .directory_localization import localize_directory_name
+from .quote_translation import autotranslate_quote
+from .site_logo import LogoLookupError, discover_logo_url
+from .weather import current_weather, weather_forecast
+from .uz_alphabet import LANGUAGE_LABELS, SITE_LANGUAGES, UZ_NEW, latin_to_cyrillic, latin_to_new_latin
 from .site_logs import write_site_log
 from .security import clear_failures, consume_rate_limit, is_locked, record_failure
 from .middleware import get_platform_version
@@ -128,9 +135,42 @@ def _get_plain_request_password(request, item):
     return ""
 
 
+def _safe_next_url(request, candidate, fallback):
+    """Return ``candidate`` only when it points back to this site."""
+    candidate = str(candidate or "").strip()
+    if candidate and url_has_allowed_host_and_scheme(
+        candidate,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return candidate
+    return fallback
+
+
+def _privileged_users_q():
+    return (
+        Q(is_superuser=True)
+        | Q(groups__name="admin")
+        | Q(profile__roles__is_admin_role=True, profile__roles__is_active=True)
+    )
+
+
+def _exclude_privileged_users_for_actor(users, actor):
+    """Non-administrators must not edit, reset or delete administrator accounts."""
+    if user_can_administer(actor):
+        return users
+    return users.exclude(pk__in=User.objects.filter(_privileged_users_q()).values("pk"))
+
+
+def _actor_can_assign_role(actor, role):
+    if user_can_administer(actor):
+        return True
+    return not role.is_admin_role and role.code != "branch_manager"
+
+
 def _url_language(request):
     code = (request.path.strip("/").split("/") or ["ru"])[0] or "ru"
-    return code if code in {"ru", "uz", "uz-cyrl", "en"} else getattr(request, "LANGUAGE_CODE", "ru")
+    return code if code in SITE_LANGUAGES else getattr(request, "LANGUAGE_CODE", "ru")
 
 
 @require_GET
@@ -630,7 +670,7 @@ def _oneid_start(request, *, method):
 
     state = secrets.token_urlsafe(24)
     request.session["oneid_state"] = state
-    request.session["oneid_next"] = request.GET.get("next") or reverse("react_app_global")
+    request.session["oneid_next"] = _safe_next_url(request, request.GET.get("next"), reverse("react_app_global"))
     request.session["oneid_method"] = method
     auth_url = _merge_query(
         config.oneid_authorize_url,
@@ -761,7 +801,7 @@ def oneid_callback(request):
     _oneid_apply_profile(user, oneid_data)
     auth_login(request, user, backend=settings.AUTHENTICATION_BACKENDS[0])
     write_site_log(request, source="oneid", action="login", message=f"OneID login: {user.username}")
-    return redirect(request.session.pop("oneid_next", reverse("react_app_global")))
+    return redirect(_safe_next_url(request, request.session.pop("oneid_next", ""), reverse("react_app_global")))
 
 
 
@@ -1039,29 +1079,52 @@ def face_login_view(request):
     except (RequestDataTooBig, UnicodeDecodeError, json.JSONDecodeError):
         return JsonResponse({"ok": False, "message": "bad_request"}, status=400)
 
-    username = (payload.get("username") or "").strip()
+    if not isinstance(payload, dict):
+        return JsonResponse({"ok": False, "message": "bad_request"}, status=400)
+    username = str(payload.get("username") or "").strip()
     image_data = payload.get("image") or ""
     if not image_data:
         return JsonResponse({"ok": False, "message": "face_read_error"}, status=400)
 
+    # Face attempts share the lockout rules of password logins: without it the
+    # endpoint could be probed with images without any limit.
+    locked, remaining = is_locked("face_login", request, username)
+    if locked:
+        write_site_log(request, level=SiteLog.Level.SECURITY, source="auth", action="face_login_locked", message=f"Locked face login: {username}")
+        return JsonResponse({"ok": False, "message": "face_not_matched", "retry_after": remaining}, status=429)
+
+    def complete_login(user, source):
+        user.backend = settings.AUTHENTICATION_BACKENDS[0]
+        auth_login(request, user)
+        register_login_device(request, user)
+        clear_failures("face_login", request, username)
+        write_site_log(request, source="auth", action="face_login", message=f"Face login ({source}): {user.username}")
+        return JsonResponse({"ok": True, "redirect": reverse("react_app_global"), "source": source})
+
+    def reject(message, status):
+        record_failure("face_login", request, username)
+        write_site_log(request, level=SiteLog.Level.SECURITY, source="auth", action="face_login_failed", message=f"Failed face login: {username}")
+        # The similarity score is never returned: it would let a caller tune
+        # an image until it passes.
+        return JsonResponse({"ok": False, "message": message}, status=status)
+
     api_user, api_error = _try_face_api_login(image_data, username=username)
     if api_user:
-        api_user.backend = settings.AUTHENTICATION_BACKENDS[0]
-        auth_login(request, api_user)
-        return JsonResponse({"ok": True, "redirect": reverse("react_app_global"), "source": "api"})
+        return complete_login(api_user, "api")
+
+    if not getattr(settings, "FACE_LOCAL_FALLBACK_ENABLED", False):
+        return reject(api_error or "face_not_configured", 403)
 
     try:
-        local_user, local_error, similarity = _local_face_login_user(image_data, username=username)
+        local_user, local_error, _similarity = _local_face_login_user(image_data, username=username)
     except (OSError, ValueError):
         return JsonResponse({"ok": False, "message": "face_read_error"}, status=400)
 
     if not local_user:
         status = 404 if username and local_error in {"face_not_configured", "user_not_found"} else 403
-        return JsonResponse({"ok": False, "message": local_error or api_error or "face_not_matched", "score": round(similarity, 3)}, status=status)
+        return reject(local_error or api_error or "face_not_matched", status)
 
-    local_user.backend = settings.AUTHENTICATION_BACKENDS[0]
-    auth_login(request, local_user)
-    return JsonResponse({"ok": True, "redirect": reverse("react_app_global"), "score": round(similarity, 3), "source": "local"})
+    return complete_login(local_user, "local")
 
 
 
@@ -1153,7 +1216,7 @@ def dashboard(request):
             "name": item.name,
             "url": item.url,
             "open_url": reverse_lazy("open_web_platform", kwargs={"pk": item.pk}),
-            "image_url": item.image_url or _favicon_url(item.url),
+            "image_url": item.display_image_url,
             "is_active": item.is_active,
             "is_favorite": item.id in favorite_platform_ids,
             "favorite_count": item.favorite_count,
@@ -1181,7 +1244,7 @@ def toggle_web_platform_favorite(request, pk):
         favorite.delete()
     else:
         WebPlatformFavorite.objects.create(user=request.user, platform=platform)
-    return redirect(request.POST.get("next") or "dashboard")
+    return redirect(_safe_next_url(request, request.POST.get("next"), reverse("dashboard")))
 
 
 @login_required
@@ -1658,11 +1721,12 @@ def request_edit(request, pk):
                 )
 
             if status_changed and item.telegram_id:
-                language = item.lang if item.lang in {"ru", "uz", "uz-cyrl", "en"} else "ru"
+                language = item.lang if item.lang in SITE_LANGUAGES else "ru"
                 status_label = status_labels.get(item.status, item.status)
                 messages_by_language = {
                     "ru": f"Статус заявки #{item.pk} изменён.\nНовый статус: <b>{status_label}</b>",
                     "uz": f"#{item.pk} ariza holati o‘zgardi.\nYangi holat: <b>{status_label}</b>",
+                    UZ_NEW: f"#{item.pk} ariza holati özgardi.\nYangi holat: <b>{status_label}</b>",
                     "uz-cyrl": f"#{item.pk} ариза ҳолати ўзгарди.\nЯнги ҳолат: <b>{status_label}</b>",
                     "en": f"Request #{item.pk} status changed.\nNew status: <b>{status_label}</b>",
                 }
@@ -2309,8 +2373,8 @@ def profile(request):
     for device in active_devices:
         device.session_exists = device.session_key in active_keys
         device.is_current = device.session_key == request.session.session_key
-    stations = profile_obj.allowed_stations.select_related("platform", "branch", "organization").order_by("name")
-    positions = profile_obj.allowed_positions.select_related("platform", "branch", "organization").order_by("name")
+    stations = profile_obj.allowed_stations.select_related("branch", "organization").order_by("name")
+    positions = profile_obj.allowed_positions.select_related("branch", "organization").order_by("name")
     assigned_branches = sorted({
         item.branch.name for item in [*stations, *positions] if item.branch_id
     })
@@ -2998,7 +3062,9 @@ def _validate_user_import_rows(rows, actor):
         if not username:
             errors.append(f"строка {number}: нет username")
             continue
-        if existing and not _scope_users_for_actor(User.objects.filter(pk=existing.pk), actor).exists():
+        if existing and not _exclude_privileged_users_for_actor(
+            _scope_users_for_actor(User.objects.filter(pk=existing.pk), actor), actor
+        ).exists():
             errors.append(f"строка {number}: нет доступа к {username}")
         for field, value in (("username", username.lower()), ("email", email.lower()), ("phone", phone), ("pnfl", pnfl)):
             if value and value in seen[field]:
@@ -3051,7 +3117,7 @@ def _run_user_import_job(job_id):
                 profile.save()
                 role_code = str(row.get("role_code", "")).strip()
                 role = SiteRole.objects.filter(code=role_code, is_active=True).first() if role_code else None
-                if role:
+                if role and _actor_can_assign_role(actor, role):
                     profile.roles.set([role])
                     user.is_staff = role.is_staff_role
                     user.is_superuser = role.is_admin_role
@@ -3257,7 +3323,9 @@ def users_view(request):
     if request.method == "POST":
         action = request.POST.get("action") or "save"
         user_id = request.POST.get("id")
-        instance_qs = _scope_users_for_actor(User.objects.all(), request.user)
+        instance_qs = _exclude_privileged_users_for_actor(
+            _scope_users_for_actor(User.objects.all(), request.user), request.user
+        )
         instance = get_object_or_404(instance_qs, pk=user_id) if user_id else None
         user_before = _user_audit_snapshot(instance)
 
@@ -3281,6 +3349,10 @@ def users_view(request):
                 targets.delete()
             elif action == "bulk_role":
                 role = SiteRole.objects.filter(pk=request.POST.get("bulk_role"), is_active=True).first()
+                if role and not _actor_can_assign_role(request.user, role):
+                    write_site_log(request, level=SiteLog.Level.SECURITY, source="people", action="bulk_role_denied", message=f"Role assignment denied: {role.code}", meta={"user_ids": selected_ids})
+                    messages.error(request, "Недостаточно прав для назначения этой роли.")
+                    return redirect("users")
                 if role:
                     for target in targets:
                         profile = _ensure_user_profile(target)
@@ -3688,11 +3760,14 @@ def site_settings_view(request):
 
 
 @login_required
-@user_passes_test(user_can_site_settings)
+@user_passes_test(user_can_administer)
 def database_export_view(request):
+    # The dump contains password hashes and integration secrets, and an import
+    # can create superusers, so both tools are limited to administrators.
     output = StringIO()
     call_command(
         "dumpdata",
+        exclude=["sessions"],
         stdout=output,
         indent=2,
         natural_foreign=True,
@@ -3706,7 +3781,7 @@ def database_export_view(request):
 
 
 @login_required
-@user_passes_test(user_can_site_settings)
+@user_passes_test(user_can_administer)
 @require_POST
 def database_import_view(request):
     upload = request.FILES.get("database_file")
@@ -3979,7 +4054,15 @@ def settings_view(request, section="stations"):
                 platform = get_object_or_404(Platform.objects.filter(is_active=True), pk=platform_id)
                 organizations = _scope_organizations_for_actor(Organization.objects.select_related("branch"), request.user)
                 organization = get_object_or_404(organizations, pk=organization_id, branch_id=branch_id)
-                updated = queryset.update(platform=platform, branch=organization.branch, organization=organization)
+                try:
+                    with transaction.atomic():
+                        moved = list(queryset)
+                        updated = queryset.update(branch=organization.branch, organization=organization)
+                        for record in moved:
+                            record.platforms.set([platform])
+                except IntegrityError:
+                    messages.error(request, "В выбранной организации уже есть запись с таким названием.")
+                    return redirect("settings_section", section=redirect_section)
                 messages.success(request, f"Перенесено в «{platform.name} · {organization.branch.name} · {organization.name}»: {updated}.")
                 return redirect("settings_section", section=redirect_section)
 
@@ -4017,7 +4100,13 @@ def settings_view(request, section="stations"):
             return redirect("settings_section", section=redirect_section)
 
         if action == "save" and instance is None and form_section in {"station", "position"} and request.POST.get("multi_scope") == "1":
-            platform_ids = [value for value in request.POST.getlist("platform_ids") if value.isdigit()]
+            # Several platforms may be ticked; they all attach to ONE record per
+            # organization instead of producing a duplicate record per platform.
+            platform_ids = {
+                value
+                for value in [*request.POST.getlist("platform_ids"), *request.POST.getlist("platform_id")]
+                if value.isdigit()
+            }
             platforms_selected = list(Platform.objects.filter(pk__in=platform_ids, is_active=True))
             if not platforms_selected:
                 messages.warning(request, "Выберите хотя бы одну платформу.")
@@ -4054,17 +4143,16 @@ def settings_view(request, section="stations"):
             created_count = 0
             updated_count = 0
             with transaction.atomic():
-                for platform in platforms_selected:
-                    for organization in organizations_selected:
-                        _, created = model.objects.update_or_create(
-                            platform=platform,
-                            branch=organization.branch,
-                            organization=organization,
-                            name=name,
-                            defaults={"is_active": is_active, "sort_order": sort_order},
-                        )
-                        created_count += int(created)
-                        updated_count += int(not created)
+                for organization in organizations_selected:
+                    record, created = model.objects.update_or_create(
+                        branch=organization.branch,
+                        organization=organization,
+                        name=name,
+                        defaults={"is_active": is_active, "sort_order": sort_order},
+                    )
+                    record.platforms.add(*platforms_selected)
+                    created_count += int(created)
+                    updated_count += int(not created)
             messages.success(
                 request,
                 f"Создано записей: {created_count}. Обновлено существующих: {updated_count}.",
@@ -4090,13 +4178,48 @@ def settings_view(request, section="stations"):
                 return redirect("settings_section", section="stations")
             post_data["branch"] = str(organization.branch_id)
             post_data["organization"] = str(organization.pk)
-        form = form_class(post_data, instance=instance)
+        if form_section in {"station", "position"} and "platforms" not in post_data and post_data.get("platform"):
+            post_data.setlist("platforms", [value for value in post_data.getlist("platform") if value])
+        form = (
+            form_class(post_data, request.FILES, instance=instance)
+            if form_section == "web_platform"
+            else form_class(post_data, instance=instance)
+        )
 
         if form.is_valid():
-            form.save()
+            saved = form.save()
             messages.success(request, f"{label.capitalize()} сохранена.")
+            if form_section == "web_platform":
+                # No uploaded logo and no address given: take the logo from the site itself.
+                wants_refresh = action == "fetch_logo"
+                if saved.url and (wants_refresh or (not saved.logo and not saved.image_url)):
+                    try:
+                        saved.image_url = discover_logo_url(saved.url)
+                        saved.save(update_fields=["image_url"])
+                        messages.success(request, "Логотип найден на сайте автоматически.")
+                    except LogoLookupError as exc:
+                        messages.warning(
+                            request,
+                            f"Логотип с сайта получить не удалось: {exc} "
+                            "Пока показывается стандартный значок сайта; можно загрузить свой файл.",
+                        )
+                elif wants_refresh:
+                    messages.warning(request, "Укажите адрес сайта, чтобы найти логотип.")
+            if form_section == "quote":
+                translate_from = request.POST.get("translate_from", "")
+                missing = autotranslate_quote(saved, translate_from if translate_from in SITE_LANGUAGES else None)
+                if missing:
+                    messages.warning(
+                        request,
+                        "Автоперевод сейчас недоступен для: "
+                        + ", ".join(LANGUAGE_LABELS[code] for code in missing)
+                        + ". Заполните эти языки вручную или сохраните цитату ещё раз позже.",
+                    )
             return redirect("settings_section", section=redirect_section)
-        messages.error(request, "Проверьте поля формы.")
+        if form_section == "quote" and form.non_field_errors():
+            messages.error(request, " ".join(form.non_field_errors()))
+        else:
+            messages.error(request, "Проверьте поля формы.")
 
 
     branch_query = request.GET.get("branch_q", "").strip()
@@ -4136,7 +4259,7 @@ def settings_view(request, section="stations"):
         organization_rows = organization_rows.filter(branch_id=organization_branch)
 
     stations = _scope_branch_directory_for_actor(
-        Station.objects.select_related("platform", "branch", "organization").all(),
+        Station.objects.select_related("branch", "organization").prefetch_related("platforms").all(),
         request.user,
     )
     station_rows = stations
@@ -4144,12 +4267,12 @@ def settings_view(request, section="stations"):
         station_rows = station_rows.filter(
             Q(name__icontains=station_query)
             | Q(code__icontains=station_query)
-            | Q(platform__name__icontains=station_query)
+            | Q(platforms__name__icontains=station_query)
             | Q(branch__name__icontains=station_query)
             | Q(organization__name__icontains=station_query)
-        )
+        ).distinct()
     if station_platform:
-        station_rows = station_rows.filter(platform_id=station_platform)
+        station_rows = station_rows.filter(platforms__id=station_platform).distinct()
     if station_branch:
         station_rows = station_rows.filter(branch_id=station_branch)
     if station_organization:
@@ -4158,19 +4281,19 @@ def settings_view(request, section="stations"):
         station_rows = station_rows.filter(is_active=station_status == "active")
 
     positions = _scope_branch_directory_for_actor(
-        Position.objects.select_related("platform", "branch", "organization").all(),
+        Position.objects.select_related("branch", "organization").prefetch_related("platforms").all(),
         request.user,
     )
     position_rows = positions
     if position_query:
         position_rows = position_rows.filter(
             Q(name__icontains=position_query)
-            | Q(platform__name__icontains=position_query)
+            | Q(platforms__name__icontains=position_query)
             | Q(branch__name__icontains=position_query)
             | Q(organization__name__icontains=position_query)
-        )
+        ).distinct()
     if position_platform:
-        position_rows = position_rows.filter(platform_id=position_platform)
+        position_rows = position_rows.filter(platforms__id=position_platform).distinct()
     if position_branch:
         position_rows = position_rows.filter(branch_id=position_branch)
     if position_organization:
@@ -4350,6 +4473,7 @@ def dictionary_excel_view(request, section, mode):
     localized_titles = {
         "ru": {"branches": "Филиалы", "organizations": "Организации"},
         "uz": {"branches": "Filiallar", "organizations": "Tashkilotlar"},
+        UZ_NEW: {"branches": "Filiallar", "organizations": "Taşkilotlar"},
         "uz-cyrl": {"branches": "Филиаллар", "organizations": "Ташкилотлар"},
         "en": {"branches": "Branches", "organizations": "Organizations"},
     }
@@ -4373,11 +4497,11 @@ def dictionary_excel_view(request, section, mode):
 
     if mode == "export":
         if section == "stations":
-            items = _scope_branch_directory_for_actor(Station.objects.select_related("platform", "branch", "organization").all(), request.user)
-            rows = [[item.id, item.platform.name if item.platform else "", item.branch.name if item.branch else "", item.organization.name if item.organization else "", item.name, item.code, int(item.is_active), item.sort_order] for item in items]
+            items = _scope_branch_directory_for_actor(Station.objects.select_related("branch", "organization").prefetch_related("platforms").all(), request.user)
+            rows = [[item.id, "; ".join(platform.name for platform in item.platform_list), item.branch.name if item.branch else "", item.organization.name if item.organization else "", item.name, item.code, int(item.is_active), item.sort_order] for item in items]
         elif section == "positions":
-            items = _scope_branch_directory_for_actor(Position.objects.select_related("platform", "branch", "organization").all(), request.user)
-            rows = [[item.id, item.platform.name if item.platform else "", item.branch.name if item.branch else "", item.organization.name if item.organization else "", item.name, int(item.is_active), item.sort_order] for item in items]
+            items = _scope_branch_directory_for_actor(Position.objects.select_related("branch", "organization").prefetch_related("platforms").all(), request.user)
+            rows = [[item.id, "; ".join(platform.name for platform in item.platform_list), item.branch.name if item.branch else "", item.organization.name if item.organization else "", item.name, int(item.is_active), item.sort_order] for item in items]
         elif section == "platforms":
             rows = [[item.id, item.name, item.code, int(item.is_active), item.sort_order] for item in Platform.objects.all()]
         elif section == "web-platforms":
@@ -4414,71 +4538,100 @@ def dictionary_excel_view(request, section, mode):
         messages.error(request, "Выберите Excel файл для импорта.")
         return redirect("settings_section", section=section)
 
+    try:
+        rows = parse_xlsx(upload)
+    except ExcelParseError:
+        messages.error(
+            request,
+            "Не удалось прочитать файл. Нужен файл Excel в формате .xlsx — скачайте «Образец» и заполните его.",
+        )
+        return redirect("settings_section", section=section)
+    if rows and "name" not in rows[0]:
+        messages.error(
+            request,
+            "В файле нет столбца «name» (название). Первая строка должна содержать заголовки: "
+            + ", ".join(headers) + ".",
+        )
+        return redirect("settings_section", section=section)
+
+    actor_is_admin = user_can_administer(request.user)
     imported = 0
+    skipped = []
+
+    def _find_or_create(model, value, **scope):
+        # Administrators may introduce a new platform / branch / organization
+        # straight from the file; managers stay inside what already exists.
+        if not value:
+            return None
+        found = model.objects.filter(**scope).filter(Q(name__iexact=value) | Q(code__iexact=value)).first()
+        if found or not actor_is_admin:
+            return found
+        return model.objects.create(name=value, **scope)
+
     with transaction.atomic():
-        for row in parse_xlsx(upload):
-            row_id = row.get("id")
+        for row_number, row in enumerate(rows, start=2):
+            row_id = _int_or_zero(row.get("id")) or None
             name = (row.get("name") or "").strip()
             if not name:
+                skipped.append((row_number, "не заполнено название (name)"))
                 continue
 
-            if section == "stations":
+            if section in {"stations", "positions"}:
+                model = Station if section == "stations" else Position
                 platform_value = (row.get("platform") or "").strip()
-                platform = Platform.objects.filter(Q(name__iexact=platform_value) | Q(code__iexact=platform_value)).first() if platform_value else None
                 branch_value = (row.get("branch") or "").strip()
-                branch = Branch.objects.filter(Q(name__iexact=branch_value) | Q(code__iexact=branch_value)).first()
+                organization_value = (row.get("organization") or "").strip()
+                branch = _find_or_create(Branch, branch_value)
                 if user_is_branch_manager(request.user):
                     branch = Branch.objects.filter(name=_actor_branch_name(request.user), is_active=True).first()
                 if not branch:
+                    skipped.append((
+                        row_number,
+                        f"филиал «{branch_value}» не найден" if branch_value else "не указан филиал (branch)",
+                    ))
                     continue
-                organization_value = (row.get("organization") or "").strip()
-                organization = Organization.objects.filter(branch=branch).filter(Q(name__iexact=organization_value) | Q(code__iexact=organization_value)).first()
+                organization = _find_or_create(Organization, organization_value, branch=branch)
                 if user_is_organization_manager(request.user):
                     organization = Organization.objects.filter(branch=branch, name=_actor_organization_name(request.user), is_active=True).first()
                 if not organization:
+                    skipped.append((
+                        row_number,
+                        f"организация «{organization_value}» не найдена в филиале «{branch.name}»"
+                        if organization_value else "не указана организация (organization)",
+                    ))
                     continue
-                scoped = _scope_branch_directory_for_actor(Station.objects.all(), request.user)
-                instance = scoped.filter(pk=row_id).first() if row_id else scoped.filter(branch=branch, name=name).first()
-                instance = instance or Station()
-                if platform_value:
-                    if not platform:
-                        continue
-                    instance.platform = platform
+                # The platform cell may list several platforms separated by ";".
+                platform_values = [value.strip() for value in re.split(r"[;\n]+", platform_value) if value.strip()]
+                row_platforms = [_find_or_create(Platform, value) for value in platform_values]
+                missing_platforms = [value for value, found in zip(platform_values, row_platforms) if not found]
+                if missing_platforms:
+                    skipped.append((row_number, f"платформа «{missing_platforms[0]}» не найдена"))
+                    continue
+                scoped = _scope_branch_directory_for_actor(model.objects.all(), request.user)
+                if row_id:
+                    instance = scoped.filter(pk=row_id).first()
+                else:
+                    instance = scoped.filter(branch=branch, organization=organization, name=name).first()
+                instance = instance or model()
                 instance.branch = branch
                 instance.organization = organization
                 instance.name = name
-                instance.code = (row.get("code") or "").strip()
+                if section == "stations":
+                    instance.code = (row.get("code") or "").strip()
                 instance.is_active = truthy(row.get("is_active", "1"))
                 instance.sort_order = _int_or_zero(row.get("sort_order"))
-                instance.save()
-            elif section == "positions":
-                platform_value = (row.get("platform") or "").strip()
-                platform = Platform.objects.filter(Q(name__iexact=platform_value) | Q(code__iexact=platform_value)).first() if platform_value else None
-                branch_value = (row.get("branch") or "").strip()
-                branch = Branch.objects.filter(Q(name__iexact=branch_value) | Q(code__iexact=branch_value)).first()
-                if user_is_branch_manager(request.user):
-                    branch = Branch.objects.filter(name=_actor_branch_name(request.user), is_active=True).first()
-                if not branch:
+                try:
+                    with transaction.atomic():
+                        instance.save()
+                        # With an id the cell is the full list; without one the
+                        # row adds its platforms to the record found by name.
+                        if row_id and row_platforms:
+                            instance.platforms.set(row_platforms)
+                        elif row_platforms:
+                            instance.platforms.add(*row_platforms)
+                except IntegrityError:
+                    skipped.append((row_number, "такая запись уже есть"))
                     continue
-                organization_value = (row.get("organization") or "").strip()
-                organization = Organization.objects.filter(branch=branch).filter(Q(name__iexact=organization_value) | Q(code__iexact=organization_value)).first()
-                if user_is_organization_manager(request.user):
-                    organization = Organization.objects.filter(branch=branch, name=_actor_organization_name(request.user), is_active=True).first()
-                if not organization:
-                    continue
-                scoped = _scope_branch_directory_for_actor(Position.objects.all(), request.user)
-                instance = scoped.filter(pk=row_id).first() if row_id else scoped.filter(branch=branch, name=name).first()
-                instance = instance or Position()
-                if platform_value:
-                    if not platform:
-                        continue
-                    instance.platform = platform
-                instance.branch = branch
-                instance.organization = organization
-                instance.name = name
-                instance.is_active = truthy(row.get("is_active", "1"))
-                instance.sort_order = _int_or_zero(row.get("sort_order"))
-                instance.save()
             elif section == "platforms":
                 instance = Platform.objects.filter(pk=row_id).first() if row_id else Platform.objects.filter(name=name).first()
                 instance = instance or Platform()
@@ -4519,10 +4672,14 @@ def dictionary_excel_view(request, section, mode):
                 instance.save()
             else:
                 branch_value = (row.get("branch") or "").strip()
-                branch = Branch.objects.filter(name__iexact=branch_value).first() or Branch.objects.filter(code__iexact=branch_value).first()
+                branch = _find_or_create(Branch, branch_value)
                 if user_is_branch_manager(request.user):
                     branch = Branch.objects.filter(name=_actor_branch_name(request.user), is_active=True).first()
                 if not branch:
+                    skipped.append((
+                        row_number,
+                        f"филиал «{branch_value}» не найден" if branch_value else "не указан филиал (branch)",
+                    ))
                     continue
                 scoped_organizations = _scope_organizations_for_actor(Organization.objects.all(), request.user)
                 instance = scoped_organizations.filter(pk=row_id).first() if row_id else scoped_organizations.filter(branch=branch, name=name).first()
@@ -4536,6 +4693,15 @@ def dictionary_excel_view(request, section, mode):
             imported += 1
 
     messages.success(request, f"Импортировано строк: {imported}.")
+    if skipped:
+        details = "; ".join(f"строка {number}: {reason}" for number, reason in skipped[:5])
+        more = f" и ещё {len(skipped) - 5}" if len(skipped) > 5 else ""
+        messages.warning(request, f"Пропущено строк: {len(skipped)}. {details}{more}.")
+    elif not imported:
+        messages.warning(
+            request,
+            "В файле нет строк с данными. Первая строка — заголовки, данные начинаются со второй строки первого листа.",
+        )
     return redirect("settings_section", section=section)
 
 
@@ -4674,6 +4840,12 @@ def notification_state_api(request):
             "telegram_chat": file_url(settings_obj.telegram_chat_notification_sound_uz) or file_url(settings_obj.telegram_chat_notification_sound),
             "internal_chat": file_url(settings_obj.internal_chat_notification_sound_uz) or file_url(settings_obj.internal_chat_notification_sound),
         },
+        # Özbekça is the same spoken language as "uz" and shares its sounds.
+        UZ_NEW: {
+            "request": file_url(settings_obj.request_notification_sound_uz) or file_url(settings_obj.request_notification_sound),
+            "telegram_chat": file_url(settings_obj.telegram_chat_notification_sound_uz) or file_url(settings_obj.telegram_chat_notification_sound),
+            "internal_chat": file_url(settings_obj.internal_chat_notification_sound_uz) or file_url(settings_obj.internal_chat_notification_sound),
+        },
         "uz-cyrl": {
             "request": file_url(settings_obj.request_notification_sound_uz_cyrl) or file_url(settings_obj.request_notification_sound),
             "telegram_chat": file_url(settings_obj.telegram_chat_notification_sound_uz_cyrl) or file_url(settings_obj.telegram_chat_notification_sound),
@@ -4719,7 +4891,8 @@ def _api_key_valid(request):
         for key in (config.telegram_api_key, settings.TELEGRAM_API_KEY)
         if key and key != "change-me-api-key"
     }
-    return any(secrets.compare_digest(supplied_key, key) for key in configured_keys)
+    supplied = supplied_key.encode("utf-8")
+    return any(secrets.compare_digest(supplied, key.encode("utf-8")) for key in configured_keys)
 
 
 
@@ -4945,13 +5118,19 @@ def telegram_intake_summary_api(request):
 
 
 
+def _platform_fields(item):
+    """Platform keys for directory APIs: the full list plus the first id for old clients."""
+    ids = [platform.pk for platform in item.platform_list]
+    return {"platform_id": ids[0] if ids else None, "platform_ids": ids}
+
+
 @require_GET
 
 def public_stations_api(request):
-    items = Station.objects.filter(is_active=True)
+    items = Station.objects.filter(is_active=True).prefetch_related("platforms")
     platform = str(request.GET.get("platform") or "").strip()
     if platform:
-        items = items.filter(Q(platform__name=platform) | Q(platform__code=platform))
+        items = items.filter(Q(platforms__name=platform) | Q(platforms__code=platform)).distinct()
     if request.user.is_authenticated and not request.user.is_superuser:
         profile = getattr(request.user, "profile", None)
         branch_name = getattr(profile, "branch", "")
@@ -4964,7 +5143,7 @@ def public_stations_api(request):
             items = items.filter(allowed_users__user=request.user)
     language = request.GET.get("lang") or "ru"
     return JsonResponse({"results": [
-        {"id": item.id, "name": item.name, "label": localize_directory_name(item.name, language), "code": item.code, "platform_id": item.platform_id}
+        {"id": item.id, "name": item.name, "label": localize_directory_name(item.name, language), "code": item.code, **_platform_fields(item)}
         for item in items
     ]})
 
@@ -4975,10 +5154,10 @@ def public_stations_api(request):
 @require_GET
 
 def public_positions_api(request):
-    items = Position.objects.filter(is_active=True)
+    items = Position.objects.filter(is_active=True).prefetch_related("platforms")
     platform = str(request.GET.get("platform") or "").strip()
     if platform:
-        items = items.filter(Q(platform__name=platform) | Q(platform__code=platform))
+        items = items.filter(Q(platforms__name=platform) | Q(platforms__code=platform)).distinct()
     if request.user.is_authenticated and not request.user.is_superuser:
         profile = getattr(request.user, "profile", None)
         branch_name = getattr(profile, "branch", "")
@@ -4991,7 +5170,7 @@ def public_positions_api(request):
             items = items.filter(allowed_users__user=request.user)
     language = request.GET.get("lang") or "ru"
     return JsonResponse({"results": [
-        {"id": item.id, "name": item.name, "label": localize_directory_name(item.name, language), "platform_id": item.platform_id}
+        {"id": item.id, "name": item.name, "label": localize_directory_name(item.name, language), **_platform_fields(item)}
         for item in items
     ]})
 
@@ -5017,7 +5196,7 @@ def public_web_platforms_api(request):
             "id": item.id,
             "name": item.name,
             "url": item.url,
-            "image_url": item.image_url or _favicon_url(item.url),
+            "image_url": item.display_image_url,
             "usage_count": item.usage_count,
             "favorite_count": item.favorite_count,
         }
@@ -5217,7 +5396,7 @@ def public_document_event_api(request, document_slug):
 def react_app_view(request, path=""):
     """Serve the exported Next.js app while Django keeps authentication and APIs."""
     first_segment = (request.path.strip("/").split("/") or [""])[0]
-    if first_segment in {"ru", "uz", "uz-cyrl", "en"}:
+    if first_segment in SITE_LANGUAGES:
         target = f"/app/{path.strip('/')}" if path else "/app/"
         response = redirect(target)
         response.set_cookie(settings.LANGUAGE_COOKIE_NAME, first_segment, max_age=60 * 60 * 24 * 365)
@@ -5244,7 +5423,7 @@ def react_public_api(request):
         except (TypeError, ValueError):
             return JsonResponse({"detail": "Invalid JSON."}, status=400)
     lang_code = (payload.get("lang") if payload else request.GET.get("lang")) or "ru"
-    if lang_code not in {"ru", "uz", "uz-cyrl", "en"}:
+    if lang_code not in SITE_LANGUAGES:
         lang_code = "ru"
     form = SiteIntakeForm(payload if request.method == "POST" else None, lang_code=lang_code, user=request.user)
     if request.method == "POST":
@@ -5274,7 +5453,7 @@ def react_public_api(request):
 
     settings_obj = SiteSettings.load()
     web_platforms = [
-        {"id": item.id, "name": item.name, "url": item.url, "image_url": item.image_url or _favicon_url(item.url)}
+        {"id": item.id, "name": item.name, "url": item.url, "image_url": item.display_image_url}
         for item in WebPlatform.objects.filter(is_active=True).order_by("sort_order", "name")
     ]
     today = timezone.localdate()
@@ -5451,25 +5630,52 @@ def react_password_reset_email_api(request):
         return JsonResponse({"detail": "Слишком много запросов. Повторите через 15 минут.", "retry_after": retry_after}, status=429)
     user = User.objects.filter(username__iexact=username, is_active=True).exclude(email="").first()
     if user:
+        # The password is NOT changed here: anyone can call this endpoint with a
+        # known login. The owner confirms the reset through a one-time link.
+        confirm_url = request.build_absolute_uri(reverse("password_reset_confirm", kwargs={
+            "uidb64": urlsafe_base64_encode(force_bytes(user.pk)),
+            "token": default_token_generator.make_token(user),
+        }))
+        minutes = max(1, int(getattr(settings, "PASSWORD_RESET_TIMEOUT", 3600)) // 60)
+        send_mail(
+            "Восстановление пароля MTU FORUM",
+            f"Логин: {user.username}\n\n"
+            f"Чтобы получить временный пароль, откройте ссылку (действует {minutes} мин.):\n{confirm_url}\n\n"
+            "Если вы не запрашивали восстановление, просто проигнорируйте это письмо — пароль не изменится.",
+            None,
+            [user.email],
+            fail_silently=True,
+        )
+        write_site_log(request, source="email", action="password_reset_requested", message=f"Email password reset link sent: {user.username}")
+    return JsonResponse({
+        "ok": True,
+        "detail": "Если к аккаунту привязана почта, на неё отправлена ссылка для восстановления пароля.",
+    })
+
+
+def password_reset_confirm_view(request, uidb64, token):
+    """Issue a temporary password once the owner opens the emailed one-time link."""
+    user = None
+    try:
+        user = User.objects.filter(pk=int(urlsafe_base64_decode(uidb64).decode()), is_active=True).first()
+    except (TypeError, ValueError, OverflowError, UnicodeDecodeError):
+        user = None
+    valid = bool(user and default_token_generator.check_token(user, token))
+    context = {"valid": valid, "new_password": "", "reset_username": user.username if valid else ""}
+    if valid and request.method == "POST":
         password = generate_password()
         with transaction.atomic():
             archive_current_password(user)
             user.set_password(password)
             user.save(update_fields=["password"])
             mark_temporary_password(user)
-        send_mail(
-            "Временный пароль MTU FORUM",
-            f"Логин: {user.username}\nВременный пароль: {password}\n\n"
-            "После входа обязательно смените пароль. Временный пароль действует 15 дней.",
-            None,
-            [user.email],
-            fail_silently=True,
-        )
-        write_site_log(None, source="email", action="password_reset", message=f"Email password reset: {user.username}")
-    return JsonResponse({
-        "ok": True,
-        "detail": "Если к аккаунту привязана почта, временный пароль уже отправлен.",
-    })
+        _terminate_user_sessions(user)
+        write_site_log(request, level=SiteLog.Level.SECURITY, source="email", action="password_reset", message=f"Email password reset: {user.username}")
+        context["new_password"] = password
+    response = render(request, "password_reset_confirm.html", context, status=200 if valid else 400)
+    response["Cache-Control"] = "no-store"
+    response["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 @csrf_exempt
@@ -5621,7 +5827,7 @@ def _react_dashboard_payload(user):
             "id": item.id,
             "name": item.name,
             "open_url": str(reverse_lazy("open_web_platform", kwargs={"pk": item.pk})),
-            "image_url": item.image_url or _favicon_url(item.url),
+            "image_url": item.display_image_url,
             "favorite": item.id in favorite_ids,
             "uses": item.usage_count,
         }
@@ -5695,20 +5901,7 @@ def _react_dashboard_payload(user):
 
 
 def _latin_uz_to_cyrillic(text):
-    pairs = [
-        ("O‘", "Ў"), ("O'", "Ў"), ("o‘", "ў"), ("o'", "ў"),
-        ("G‘", "Ғ"), ("G'", "Ғ"), ("g‘", "ғ"), ("g'", "ғ"),
-        ("Sh", "Ш"), ("sh", "ш"), ("Ch", "Ч"), ("ch", "ч"),
-        ("Yo", "Ё"), ("yo", "ё"), ("Yu", "Ю"), ("yu", "ю"),
-        ("Ya", "Я"), ("ya", "я"), ("Ng", "Нг"), ("ng", "нг"),
-    ]
-    for source, target in pairs:
-        text = text.replace(source, target)
-    table = str.maketrans(
-        "ABDEFGHIJKLMNOPQRSTUVXYZabdefghijklmnopqrstuvxyz",
-        "АБДЕФГҲИЖКЛМНОПҚРСТУВХЙЗабдефгҳижклмнопқрстувхйз",
-    )
-    return text.translate(table)
+    return latin_to_cyrillic(text)
 
 
 def _translate_quote_text(text, language):
@@ -5737,25 +5930,43 @@ def _translate_quote_text(text, language):
             # response will fall back to the built-in quote for that language.
             raise ValueError("Quote translation is unavailable.") from exc
     translated = unescape(unescape(translated))
-    return _latin_uz_to_cyrillic(translated) if language == "uz-cyrl" else translated
+    if language == "uz-cyrl":
+        return _latin_uz_to_cyrillic(translated)
+    return latin_to_new_latin(translated) if language == UZ_NEW else translated
+
+
+@require_GET
+def public_weather_api(request):
+    """Current weather of the site's city for the card above the menu (also shown on the sign-in page)."""
+    return JsonResponse(current_weather() or {})
+
+
+@require_GET
+def public_weather_forecast_api(request):
+    """The weather window: now, the next 24 hours and 10 days."""
+    return JsonResponse(weather_forecast() or {"current": None, "hours": [], "days": []})
 
 
 @require_GET
 @login_required
 def react_quote_api(request):
     language = request.GET.get("lang") or "ru"
-    if language not in {"ru", "uz", "uz-cyrl", "en"}:
+    if language not in SITE_LANGUAGES:
         language = "ru"
-    custom_quotes = DashboardQuote.objects.filter(language=language, is_active=True)
+    # Every quote is one record with all languages; show those translated into this one.
+    localized_quotes = [
+        (quote.pk, *quote.localized(language)) for quote in DashboardQuote.objects.filter(is_active=True)
+    ]
+    localized_quotes = [row for row in localized_quotes if row[1]]
     last_quote_id = request.session.get(f"dashboard_quote_{language}")
-    if last_quote_id and custom_quotes.count() > 1:
-        custom_quotes = custom_quotes.exclude(pk=last_quote_id)
-    custom_quote = custom_quotes.order_by("?").first()
-    if custom_quote:
-        request.session[f"dashboard_quote_{language}"] = custom_quote.pk
+    if last_quote_id and len(localized_quotes) > 1:
+        localized_quotes = [row for row in localized_quotes if row[0] != last_quote_id]
+    if localized_quotes:
+        quote_id, quote_text, quote_author = secrets.choice(localized_quotes)
+        request.session[f"dashboard_quote_{language}"] = quote_id
         return JsonResponse({
             "ok": True,
-            "quote": {"text": custom_quote.text, "author": custom_quote.author or "MTU FORUM"},
+            "quote": {"text": quote_text, "author": quote_author or "MTU FORUM"},
             "source": "Dashboard quotes",
         })
     connection = ExternalApiConnection.objects.filter(
@@ -5818,7 +6029,7 @@ def react_global_search_api(request):
         } for item in request_rows)
 
     if user_can_manage_people(request.user):
-        user_rows = User.objects.filter(
+        user_rows = _scope_users_for_actor(User.objects.all(), request.user).filter(
             Q(username__icontains=query)
             | Q(first_name__icontains=query)
             | Q(last_name__icontains=query)
@@ -6004,7 +6215,7 @@ def react_directory_api(request, section):
         return JsonResponse({"error": "unknown directory"}, status=404)
     model = Station if section == "stations" else Position
     rows = _scope_branch_directory_for_actor(
-        model.objects.select_related("platform", "branch", "organization"),
+        model.objects.select_related("branch", "organization").prefetch_related("platforms"),
         request.user,
     )
     branches = Branch.objects.all()
@@ -6023,8 +6234,9 @@ def react_directory_api(request, section):
                 "name": item.name,
                 "display_name": localize_directory_name(item.name, language),
                 "code": getattr(item, "code", ""),
-                "platform_id": item.platform_id or "",
-                "platform_name": localize_directory_name(item.platform.name, language) if item.platform else "",
+                "platform_id": item.platform_list[0].pk if item.platform_list else "",
+                "platform_ids": [platform.pk for platform in item.platform_list],
+                "platform_name": ", ".join(localize_directory_name(platform.name, language) for platform in item.platform_list),
                 "branch_id": item.branch_id or "",
                 "branch_name": localize_directory_name(item.branch.name, language) if item.branch else "",
                 "organization_id": item.organization_id or "",
@@ -6057,7 +6269,10 @@ def mobile_config_api(request):
 
         return JsonResponse({"ok": False, "error": "mobile app disabled"}, status=403)
 
-    if not config.mobile_api_key or request.headers.get("X-MOBILE-API-KEY") != config.mobile_api_key:
+    supplied_mobile_key = request.headers.get("X-MOBILE-API-KEY", "")
+    if not config.mobile_api_key or not secrets.compare_digest(
+        supplied_mobile_key.encode("utf-8"), config.mobile_api_key.encode("utf-8")
+    ):
 
         return JsonResponse({"ok": False, "error": "invalid mobile api key"}, status=403)
 

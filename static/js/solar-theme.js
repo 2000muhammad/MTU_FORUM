@@ -69,7 +69,7 @@
       const label = manual.querySelector('[data-theme-label]');
       if (label) label.textContent = light ? label.dataset.night : label.dataset.day;
     }
-    const format = value => value ? new Intl.DateTimeFormat(root.lang || 'en', {timeZone:schedule.tzid,hour:'2-digit',minute:'2-digit'}).format(new Date(value)) : '—';
+    const format = value => value ? new Intl.DateTimeFormat((root.lang || 'en').toLowerCase() === 'uz-new' ? 'uz' : (root.lang || 'en'), {timeZone:schedule.tzid,hour:'2-digit',minute:'2-digit'}).format(new Date(value)) : '—';
     const details = `${panel.dataset.rise}: ${format(schedule.sunrise)} · ${panel.dataset.set}: ${format(schedule.sunset)} (${schedule.tzid})`;
     status.textContent = details;
     trigger.title = `${panel.dataset.auto} — ${details}`;

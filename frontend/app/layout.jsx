@@ -21,7 +21,7 @@ export default function RootLayout({ children }) {
         <link rel="apple-touch-icon" href="/static/img/mtu-forum-mark.svg" />
         <link
           rel="stylesheet"
-          href="/static/css/mtu-loader.css?v=20260921-react"
+          href="/static/css/mtu-loader.css?v=20261211-clean"
         />
       </head>
       <body>{children}</body>

@@ -31,6 +31,8 @@ urlpatterns = [
     path("public/positions/", views.public_positions_api, name="public_positions_api"),
     path("public/platforms/", views.public_platforms_api, name="public_platforms_api"),
     path("public/web-platforms/", views.public_web_platforms_api, name="public_web_platforms_api"),
+    path("public/weather/", views.public_weather_api, name="public_weather_api"),
+    path("public/weather/forecast/", views.public_weather_forecast_api, name="public_weather_forecast_api"),
     path("public/subscription-channels/", views.public_subscription_channels_api, name="public_subscription_channels_api"),
     path("mobile/config/", views.mobile_config_api, name="mobile_config_api"),
 ]

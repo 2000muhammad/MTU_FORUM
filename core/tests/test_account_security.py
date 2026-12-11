@@ -37,7 +37,7 @@ class AccountSecurityTests(TestCase):
             self.assertNotIn(field, form.fields)
 
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
-    def test_email_recovery_sends_temporary_password(self):
+    def test_email_recovery_sends_confirmation_link(self):
         response = self.client.post(
             reverse("react_password_reset_email_api"),
             data=json.dumps({"username": self.user.username}),
@@ -45,7 +45,7 @@ class AccountSecurityTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("Временный пароль", mail.outbox[0].body)
+        self.assertIn("/password-reset/confirm/", mail.outbox[0].body)
         self.profile.refresh_from_db()
         self.assertIsNone(self.profile.temporary_password_expires_at)
         self.assertIsNone(self.profile.password_reminder_sent_on)
@@ -76,8 +76,10 @@ class AccountSecurityTests(TestCase):
         platform = Platform.objects.create(name="Платформа профиля")
         branch = Branch.objects.create(name="Филиал профиля")
         organization = Organization.objects.create(name="Организация профиля", branch=branch)
-        station = Station.objects.create(name="Предприятие профиля", platform=platform, branch=branch, organization=organization)
-        position = Position.objects.create(name="Должность профиля", platform=platform, branch=branch, organization=organization)
+        station = Station.objects.create(name="Предприятие профиля", branch=branch, organization=organization)
+        station.platforms.add(platform)
+        position = Position.objects.create(name="Должность профиля", branch=branch, organization=organization)
+        position.platforms.add(platform)
         self.profile.roles.add(role)
         self.profile.allowed_platforms.add(platform)
         self.profile.allowed_stations.add(station)

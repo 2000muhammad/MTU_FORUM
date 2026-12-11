@@ -1415,6 +1415,26 @@ html[data-theme="light"] .secret-modal-backdrop {
   align-items: center;
   color: var(--text);
 }
+.modal fieldset.platform-checks {
+  display: grid;
+  gap: 6px;
+  max-height: 190px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid rgba(99, 222, 196, 0.3);
+  border-radius: 12px;
+}
+.modal fieldset.platform-checks legend {
+  float: none;
+  width: auto;
+  padding: 0 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.modal fieldset.platform-checks label.check {
+  gap: 8px;
+}
 .modal-actions {
   display: flex;
   justify-content: flex-end;
@@ -3446,4 +3466,18 @@ html[data-theme="dark"] .railway-particles i { opacity:.25; }
   .side-v3.collapsed + .workspace {
     margin-left: 0;
   }
+}
+
+/* ---- 2026-12 design pass ---- */
+/* No visible scrollbars: pages and panels still scroll with the wheel, touch and keyboard. */
+html, body, * { scrollbar-width: none !important; -ms-overflow-style: none; }
+*::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
+/* The signed-in user's name was dark text on the dark sidebar. */
+.side-v3 .side-user strong { color: #eef6f4; }
+/* Phone header: version switch on its own row, then all tool buttons in one even row. */
+@media (max-width: 640px) {
+  .new-tools { justify-content: space-between !important; gap: 4px !important; width: 100%; flex-wrap: wrap !important; }
+  .new-tools .version-switch { order: -1; flex: 1 0 100% !important; }
+  .new-tools > .tool-menu, .new-tools > .global-search-tool { flex: 0 0 auto !important; width: auto !important; }
+  .new-tools .icon-button { min-width: 0; }
 }
