@@ -476,6 +476,26 @@ class DirectoryFilterTests(TestCase):
         self.assertEqual(self.north_position.branch, self.branch_two)
         self.assertEqual(list(self.north_position.platforms.all()), [platform])
 
+    def test_bulk_move_accepts_several_platforms(self):
+        first = Platform.objects.create(name="Destination one", code="destination-one")
+        second = Platform.objects.create(name="Destination two", code="destination-two")
+        response = self.client.post(
+            reverse("settings_section", kwargs={"section": "positions"}),
+            {
+                "section": "position_bulk",
+                "action": "bulk_move",
+                "selected_ids": [self.north_position.pk],
+                "bulk_platform": [first.pk, second.pk],
+                "bulk_branch": self.branch_two.pk,
+                "bulk_organization": self.organization_two.pk,
+            },
+        )
+
+        self.assertRedirects(response, reverse("settings_section", kwargs={"section": "positions"}))
+        self.north_position.refresh_from_db()
+        self.assertEqual(self.north_position.organization, self.organization_two)
+        self.assertEqual(set(self.north_position.platforms.all()), {first, second})
+
     def test_bulk_move_without_organization_is_validated(self):
         response = self.client.post(
             reverse("settings_section", kwargs={"section": "positions"}),

@@ -90,10 +90,12 @@
         <button class="btn btn-outline-warning btn-sm" name="action" value="bulk_deactivate">Отключить</button>
         <button class="btn btn-outline-danger btn-sm" name="action" value="bulk_delete" data-directory-bulk-delete>Удалить выбранное</button>
         {% if not ui_user_is_organization_manager %}
-        <select class="form-select" name="bulk_platform" data-bulk-platform>
-          <option value="">Платформа…</option>
-          {% for platform in platforms %}<option value="{{ platform.id }}">{{ platform.name }}</option>{% endfor %}
-        </select>
+        <details class="bulk-platform-picker" data-bulk-platform>
+          <summary class="form-select" data-bulk-platform-label>Платформы…</summary>
+          <div class="bulk-platform-menu">
+            {% for platform in platforms %}<label><input class="form-check-input" type="checkbox" name="bulk_platform" value="{{ platform.id }}"><span>{{ platform.name }}</span></label>{% empty %}<small>Сначала добавьте платформу.</small>{% endfor %}
+          </div>
+        </details>
         <select class="form-select" name="bulk_branch" data-directory-branch data-bulk-branch>
           <option value="">Филиал…</option>
           {% for branch in branches %}<option value="{{ branch.id }}">{{ branch.name }}</option>{% endfor %}
@@ -186,10 +188,12 @@
         <button class="btn btn-outline-warning btn-sm" name="action" value="bulk_deactivate">Отключить</button>
         <button class="btn btn-outline-danger btn-sm" name="action" value="bulk_delete" data-directory-bulk-delete>Удалить выбранное</button>
         {% if not ui_user_is_organization_manager %}
-        <select class="form-select" name="bulk_platform" data-bulk-platform>
-          <option value="">Платформа…</option>
-          {% for platform in platforms %}<option value="{{ platform.id }}">{{ platform.name }}</option>{% endfor %}
-        </select>
+        <details class="bulk-platform-picker" data-bulk-platform>
+          <summary class="form-select" data-bulk-platform-label>Платформы…</summary>
+          <div class="bulk-platform-menu">
+            {% for platform in platforms %}<label><input class="form-check-input" type="checkbox" name="bulk_platform" value="{{ platform.id }}"><span>{{ platform.name }}</span></label>{% empty %}<small>Сначала добавьте платформу.</small>{% endfor %}
+          </div>
+        </details>
         <select class="form-select" name="bulk_branch" data-directory-branch data-bulk-branch>
           <option value="">Филиал…</option>
           {% for branch in branches %}<option value="{{ branch.id }}">{{ branch.name }}</option>{% endfor %}
@@ -624,6 +628,15 @@
   .directory-bulk-toolbar .form-select{width:min(330px,100%);margin-left:auto}
   #station-bulk-form .form-select,#position-bulk-form .form-select{flex:1 1 190px;width:auto;min-width:160px;margin-left:0}
   #station-bulk-form [data-bulk-platform],#position-bulk-form [data-bulk-platform]{margin-left:auto}
+  .bulk-platform-picker{position:relative;flex:1 1 200px;min-width:170px;max-width:290px}
+  .bulk-platform-picker>summary{list-style:none;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+  .bulk-platform-picker>summary.has-value{color:var(--text)}
+  .bulk-platform-picker>summary::-webkit-details-marker{display:none}
+  .bulk-platform-menu{position:absolute;z-index:40;top:calc(100% + 6px);left:0;display:grid;gap:2px;width:max-content;min-width:100%;max-width:min(460px,86vw);max-height:300px;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:14px;background:var(--panel,#fff);box-shadow:0 18px 44px rgba(0,0,0,.35)}
+  .bulk-platform-menu label span{white-space:normal;overflow-wrap:anywhere}
+  .bulk-platform-menu label{display:flex;align-items:center;gap:10px;min-height:34px;margin:0;padding:5px 8px;border-radius:9px;color:var(--text);cursor:pointer}
+  .bulk-platform-menu label:hover{background:rgba(68,215,182,.12)}
+  .bulk-platform-menu input{flex:0 0 auto;margin:0}
   .branch-station-add,.branch-position-add{position:relative;z-index:3!important}
   .branch-station-add.has-open-multi-picker,.branch-position-add.has-open-multi-picker,
   .branch-station-add:has(.directory-multi-picker[open]),.branch-position-add:has(.directory-multi-picker[open]){z-index:120!important}
@@ -870,12 +883,28 @@ document.addEventListener('click', (event) => {
       const platform = form?.querySelector('[data-bulk-platform]');
       const branch = form?.querySelector('[data-bulk-branch]');
       const organization = form?.querySelector('[data-bulk-organization]');
-      if (platform?.value && branch?.value && organization?.value) return;
+      const hasPlatform = Boolean(platform?.querySelector('input:checked'));
+      if (hasPlatform && branch?.value && organization?.value) return;
       event.preventDefault();
-      const missing = !platform?.value ? platform : !branch?.value ? branch : organization;
-      missing?.focus();
-      alert('Выберите платформу, филиал и организацию для переноса.');
+      if (!hasPlatform && platform) { platform.open = true; platform.querySelector('summary')?.focus(); }
+      else (!branch?.value ? branch : organization)?.focus();
+      alert('Выберите хотя бы одну платформу, филиал и организацию для переноса.');
     });
+  });
+
+  // Platform picker of the bulk toolbar: several platforms can be ticked.
+  document.querySelectorAll('[data-bulk-platform]').forEach((picker) => {
+    const label = picker.querySelector('[data-bulk-platform-label]');
+    const update = () => {
+      const names = [...picker.querySelectorAll('input:checked')].map((input) => input.nextElementSibling.textContent.trim());
+      label.textContent = !names.length ? 'Платформы…' : names.length === 1 ? names[0] : `Платформ: ${names.length}`;
+      label.title = names.join('\n');
+      label.classList.toggle('has-value', names.length > 0);
+    };
+    picker.addEventListener('change', update);
+    document.addEventListener('click', (event) => { if (picker.open && !picker.contains(event.target)) picker.open = false; });
+    picker.addEventListener('keydown', (event) => { if (event.key === 'Escape') { picker.open = false; label.focus(); } });
+    update();
   });
 
   document.querySelectorAll('[data-directory-bulk-delete]').forEach((button) => {

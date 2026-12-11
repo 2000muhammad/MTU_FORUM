@@ -3481,3 +3481,8 @@ html, body, * { scrollbar-width: none !important; -ms-overflow-style: none; }
   .new-tools > .tool-menu, .new-tools > .global-search-tool { flex: 0 0 auto !important; width: auto !important; }
   .new-tools .icon-button { min-width: 0; }
 }
+
+/* Moving strip of WEB platforms: cards are repeated once for a seamless loop,
+   so the gap after the last card must equal the gap between cards. */
+.public-services > .platform-ticker.is-moving { gap: 0; scroll-behavior: auto; -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+.public-services > .platform-ticker.is-moving > a { flex: 0 0 auto; margin-right: 10px; }

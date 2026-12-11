@@ -40,7 +40,7 @@ from django.core.paginator import Paginator
 from django.db import IntegrityError, close_old_connections, transaction
 from django.db.models import Count, F, Max, Q
 from django.db.models.deletion import ProtectedError
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 
 from django.urls import reverse, reverse_lazy
@@ -4045,13 +4045,15 @@ def settings_view(request, section="stations"):
                 if user_is_organization_manager(request.user):
                     messages.error(request, "Менеджер организации не может переносить записи.")
                     return redirect("settings_section", section=redirect_section)
-                platform_id = request.POST.get("bulk_platform", "")
+                platform_ids = list(dict.fromkeys(request.POST.getlist("bulk_platform")))
                 branch_id = request.POST.get("bulk_branch", "")
                 organization_id = request.POST.get("bulk_organization", "")
-                if not all(value.isdigit() for value in (platform_id, branch_id, organization_id)):
-                    messages.warning(request, "Выберите платформу, филиал и организацию для переноса.")
+                if not platform_ids or not all(value.isdigit() for value in (*platform_ids, branch_id, organization_id)):
+                    messages.warning(request, "Выберите хотя бы одну платформу, филиал и организацию для переноса.")
                     return redirect("settings_section", section=redirect_section)
-                platform = get_object_or_404(Platform.objects.filter(is_active=True), pk=platform_id)
+                target_platforms = list(Platform.objects.filter(is_active=True, pk__in=platform_ids))
+                if len(target_platforms) != len(platform_ids):
+                    raise Http404("Platform not found")
                 organizations = _scope_organizations_for_actor(Organization.objects.select_related("branch"), request.user)
                 organization = get_object_or_404(organizations, pk=organization_id, branch_id=branch_id)
                 try:
@@ -4059,11 +4061,12 @@ def settings_view(request, section="stations"):
                         moved = list(queryset)
                         updated = queryset.update(branch=organization.branch, organization=organization)
                         for record in moved:
-                            record.platforms.set([platform])
+                            record.platforms.set(target_platforms)
                 except IntegrityError:
                     messages.error(request, "В выбранной организации уже есть запись с таким названием.")
                     return redirect("settings_section", section=redirect_section)
-                messages.success(request, f"Перенесено в «{platform.name} · {organization.branch.name} · {organization.name}»: {updated}.")
+                platform_names = ", ".join(platform.name for platform in target_platforms)
+                messages.success(request, f"Перенесено в «{platform_names} · {organization.branch.name} · {organization.name}»: {updated}.")
                 return redirect("settings_section", section=redirect_section)
 
             messages.error(request, "Неизвестное массовое действие.")

@@ -111,6 +111,97 @@ function PublicTools({ language, legacyUrl }) {
   );
 }
 
+function PlatformLogo({ src }) {
+  const [broken, setBroken] = useState(false);
+  if (!src || broken) return <Building2 />;
+  return <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} />;
+}
+
+// The strip of WEB platforms moves by itself so that every site comes into
+// view; it stops under the pointer, on keyboard focus and while touched.
+function PlatformTicker({ items }) {
+  const ref = useRef(null);
+  const [loop, setLoop] = useState(false);
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return undefined;
+    const measure = () => {
+      const own = loop ? node.scrollWidth / 2 : node.scrollWidth;
+      setLoop(own > node.clientWidth + 4);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [items, loop]);
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || !loop) return undefined;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
+    let paused = false;
+    let resume = 0;
+    let frame = 0;
+    let last = 0;
+    let position = node.scrollLeft;
+    const pause = () => { paused = true; window.clearTimeout(resume); };
+    const play = () => {
+      window.clearTimeout(resume);
+      resume = window.setTimeout(() => { position = node.scrollLeft; paused = false; }, 1200);
+    };
+    const step = (now) => {
+      const delta = last ? Math.min(now - last, 60) : 0;
+      last = now;
+      if (!paused) {
+        const half = node.scrollWidth / 2;
+        position += delta * 0.045;
+        if (position >= half) position -= half;
+        node.scrollLeft = position;
+      }
+      frame = window.requestAnimationFrame(step);
+    };
+    frame = window.requestAnimationFrame(step);
+    node.addEventListener("pointerenter", pause);
+    node.addEventListener("pointerleave", play);
+    node.addEventListener("focusin", pause);
+    node.addEventListener("focusout", play);
+    node.addEventListener("touchstart", pause, { passive: true });
+    node.addEventListener("touchend", play);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(resume);
+      node.removeEventListener("pointerenter", pause);
+      node.removeEventListener("pointerleave", play);
+      node.removeEventListener("focusin", pause);
+      node.removeEventListener("focusout", play);
+      node.removeEventListener("touchstart", pause);
+      node.removeEventListener("touchend", play);
+    };
+  }, [loop, items]);
+
+  const card = (item, copy) => (
+    <a
+      key={`${copy ? "copy-" : ""}${item.id}`}
+      href={item.url || "#"}
+      target={item.url ? "_blank" : undefined}
+      rel="noreferrer"
+      aria-hidden={copy || undefined}
+      tabIndex={copy ? -1 : undefined}
+    >
+      <span><PlatformLogo src={item.image_url} /></span>
+      <b>{item.name}</b>
+    </a>
+  );
+
+  return (
+    <div ref={ref} className={loop ? "platform-ticker is-moving" : "platform-ticker"}>
+      {items.map((item) => card(item, false))}
+      {loop && items.map((item) => card(item, true))}
+    </div>
+  );
+}
+
 function PublicFrame({ data, children, page }) {
   const language = data?.language || "ru";
   const tr = createTranslator(language);
@@ -639,25 +730,7 @@ function PublicRequest({ data }) {
       {data.web_platforms.length > 0 && (
         <section className="public-services">
           <span>{tr("ДОСТУПНЫЕ WEB-ПЛАТФОРМЫ")}</span>
-          <div>
-            {data.web_platforms.map((item) => (
-              <a
-                key={item.id}
-                href={item.url || "#"}
-                target={item.url ? "_blank" : undefined}
-                rel="noreferrer"
-              >
-                <span>
-                  {item.image_url ? (
-                    <img src={item.image_url} />
-                  ) : (
-                    <Building2 />
-                  )}
-                </span>
-                <b>{item.name}</b>
-              </a>
-            ))}
-          </div>
+          <PlatformTicker items={data.web_platforms} />
         </section>
       )}
     </PublicFrame>
